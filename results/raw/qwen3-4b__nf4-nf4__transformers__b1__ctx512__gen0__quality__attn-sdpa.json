@@ -1,0 +1,255 @@
+{
+  "record_version": 1,
+  "spec_hash": "sha256:d676c1b79d436c94f48ab638a0e6c29d7688b4cb784b9103e4af3e4cf5605f87",
+  "environment_hash": "sha256:b1b030eee1ac9691d9d11b3fd8e03b8170d60ec4c02f5bee53aac03970813905",
+  "spec": {
+    "run_id": "qwen3-4b__nf4-nf4__transformers__b1__ctx512__gen0__quality__attn-sdpa",
+    "spec_version": 1,
+    "model": {
+      "name": "Qwen3-4B",
+      "hf_repo": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "tier": "A",
+      "params_total": 4022468096,
+      "params_non_embedding": 3633511936,
+      "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "quant": {
+      "format": "nf4",
+      "variant": "NF4",
+      "bits_nominal": 4.0,
+      "imatrix": false,
+      "imatrix_source": null,
+      "calibration_dataset": null,
+      "artifact_path": null,
+      "artifact_sha256": null,
+      "producer": null,
+      "producer_version": null,
+      "publisher": null,
+      "publisher_revision": null
+    },
+    "engine": {
+      "name": "transformers",
+      "version": null,
+      "commit": null,
+      "attention_backend": "sdpa",
+      "kv_cache_dtype": "auto",
+      "n_gpu_layers": null,
+      "flags": [],
+      "extra": {}
+    },
+    "workload": {
+      "kind": "quality",
+      "batch_size": 1,
+      "prompt_tokens": 512,
+      "generate_tokens": 0,
+      "ignore_eos": true,
+      "temperature": 0.0,
+      "seed": 1337,
+      "eval_config": "wikitext2"
+    },
+    "protocol": {
+      "warmup_iters": 2,
+      "measured_iters": 5,
+      "cooldown_target_c": 50,
+      "cooldown_timeout_s": 300,
+      "clocks_locked": false,
+      "timeout_s": 2400,
+      "sample_hz": 10.0
+    }
+  },
+  "status": "ok",
+  "synthetic": false,
+  "environment": {
+    "driver": "617.14",
+    "cuda_runtime": "12.8",
+    "torch": "2.11.0+cu128",
+    "torch_arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "gpu_uuid": "GPU-943140c6-55d3-370c-56e4-67efaeeab433",
+    "vram_total_mb": 16303,
+    "is_wsl": false,
+    "cpu": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "ram_gb": 31.3,
+    "os": "Windows 11",
+    "python": "3.12.13",
+    "hostname": "DESKTOP-7IMNI54",
+    "nvml_driver": "617.14",
+    "timestamp_utc": "2026-10-31T06:54:01Z"
+  },
+  "engine_metadata": {
+    "name": "transformers",
+    "version": "5.20.1",
+    "commit": null,
+    "attention_backend": "sdpa",
+    "kv_cache_dtype": null,
+    "kernels": [],
+    "binary_path": null,
+    "extra": {
+      "torch": "2.11.0+cu128",
+      "dtype": "torch.bfloat16",
+      "attn_implementation": "sdpa"
+    }
+  },
+  "latency": {
+    "ttft_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "itl_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "decode_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "prefill_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "e2e_latency_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "throughput_tok_s_total": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "per_token_timestamps_ms": []
+  },
+  "memory": {
+    "vram_weights_mb": 2554.4052734375,
+    "vram_kv_mb": null,
+    "vram_peak_allocated_mb": null,
+    "vram_peak_nvsmi_mb": 5121.55859375,
+    "vram_baseline_nvsmi_mb": 0.2578125,
+    "vram_peak_attributed_mb": 5121.55859375,
+    "vram_accounting": "per_process_wddm",
+    "vram_shared_peak_mb": 80.0,
+    "effective_bpw": null,
+    "weight_file_bytes": null,
+    "weight_bytes_non_embedding": null,
+    "load_time_s": 6.1366619000000355
+  },
+  "power": {
+    "power_avg_w": 216.0992928970471,
+    "power_peak_w": 268.095,
+    "energy_j": 27072.68124245692,
+    "tokens_per_joule": null,
+    "sm_clock_avg_mhz": 2379.146847565842,
+    "gpu_temp_start_c": 48.0,
+    "gpu_temp_end_c": 51.0,
+    "throttle_reasons": [
+      "sw_power_cap",
+      "unknown_0x400"
+    ],
+    "throttled": false,
+    "throttled_fraction": 0.0,
+    "power_capped": true,
+    "power_capped_fraction": 0.027932960893854747,
+    "samples_n": 1253,
+    "sample_hz_effective": 9.999533799690536
+  },
+  "quality": {
+    "reference_id": "qwen3-4b-fp16@cee1a0eae5e8",
+    "eval_stream_sha": "sha256:cee1a0eae5e8af2397d9b634b4407c9942dfc192d2b810882dab3f80e5b7af9d",
+    "ppl_wikitext2": 13.914995236012631,
+    "ppl_config": {
+      "ctx": 2048,
+      "stride": 2048,
+      "tokens": 298792,
+      "add_bos": false,
+      "scoring": "every position of each non-overlapping chunk except the first"
+    },
+    "ppl_reference": 13.052169192179715,
+    "kl_div": {
+      "mean": 0.09833305045132897,
+      "p90": 0.2152789260999053,
+      "p99": 1.0780679888563733,
+      "max": 16.122537654489417,
+      "topk": 128,
+      "tail_mass_estimated": true,
+      "estimator": "topk-reference"
+    },
+    "top1_agreement": 0.8789124206806073,
+    "top5_agreement": 0.9933933974135853,
+    "lm_eval": {},
+    "lm_eval_limit": null,
+    "longctx_retrieval": {},
+    "scored_by_engine": "transformers",
+    "token_stream_verified": true,
+    "calibration_disjoint_from_eval": null
+  },
+  "warnings": [
+    "bitsandbytes NF4 is included as a convenience baseline, not a fast path",
+    "eval config asks for add_bos but this tokenizer has no BOS token; chunks are scored without one (recorded as add_bos=false)"
+  ],
+  "artifacts": {
+    "candidate_logprobs": "D:\\Projects\\quant-bench-5070ti\\reference_cache\\qwen3-4b\\cand-d676c1b79d436c94f48ab638.npz"
+  },
+  "error": null,
+  "stderr_tail": "W1031 14:54:04.254000 6712 .venv-hf\\Lib\\site-packages\\torch\\utils\\flop_counter.py:29] triton not found; flop counting will not work for triton kernels\nW1031 14:54:08.246000 6712 .venv-hf\\Lib\\site-packages\\torch\\distributed\\elastic\\multiprocessing\\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.\n\nLoading weights:   0%|          | 0/398 [00:00<?, ?it/s]\nLoading weights:   0%|          | 1/398 [00:00<03:24,  1.94it/s]\nLoading weights:   1%|          | 3/398 [00:01<03:28,  1.90it/s]\nLoading weights:   4%|▎         | 14/398 [00:01<00:33, 11.59it/s]\nLoading weights:   6%|▋         | 25/398 [00:01<00:16, 22.45it/s]\nLoading weights:   9%|▉         | 36/398 [00:01<00:10, 33.81it/s]\nLoading weights:  12%|█▏        | 47/398 [00:02<00:07, 45.15it/s]\nLoading weights:  15%|█▍        | 58/398 [00:02<00:06, 55.64it/s]\nLoading weights:  17%|█▋        | 69/398 [00:02<00:05, 64.95it/s]\nLoading weights:  20%|██        | 80/398 [00:02<00:04, 72.20it/s]\nLoading weights:  23%|██▎       | 91/398 [00:02<00:03, 78.26it/s]\nLoading weights:  26%|██▌       | 102/398 [00:02<00:03, 82.24it/s]\nLoading weights:  28%|██▊       | 113/398 [00:02<00:03, 86.23it/s]\nLoading weights:  31%|███       | 124/398 [00:02<00:03, 89.21it/s]\nLoading weights:  34%|███▍      | 135/398 [00:02<00:02, 90.06it/s]\nLoading weights:  37%|███▋      | 146/398 [00:03<00:02, 92.08it/s]\nLoading weights:  39%|███▉      | 157/398 [00:03<00:02, 92.93it/s]\nLoading weights:  42%|████▏     | 168/398 [00:03<00:02, 93.86it/s]\nLoading weights:  45%|████▍     | 179/398 [00:03<00:02, 94.41it/s]\nLoading weights:  48%|████▊     | 190/398 [00:03<00:02, 94.56it/s]\nLoading weights:  51%|█████     | 201/398 [00:03<00:02, 94.83it/s]\nLoading weights:  53%|█████▎    | 212/398 [00:03<00:01, 94.62it/s]\nLoading weights:  56%|█████▌    | 223/398 [00:03<00:01, 94.38it/s]\nLoading weights:  59%|█████▉    | 234/398 [00:04<00:01, 94.15it/s]\nLoading weights:  62%|██████▏   | 245/398 [00:04<00:01, 94.88it/s]\nLoading weights:  64%|██████▍   | 256/398 [00:04<00:01, 95.33it/s]\nLoading weights:  67%|██████▋   | 267/398 [00:04<00:01, 95.50it/s]\nLoading weights:  70%|██████▉   | 278/398 [00:04<00:01, 95.69it/s]\nLoading weights:  73%|███████▎  | 289/398 [00:04<00:01, 95.41it/s]\nLoading weights:  75%|███████▌  | 300/398 [00:04<00:01, 95.04it/s]\nLoading weights:  78%|███████▊  | 311/398 [00:04<00:00, 95.34it/s]\nLoading weights:  81%|████████  | 322/398 [00:04<00:00, 95.31it/s]\nLoading weights:  84%|████████▎ | 333/398 [00:05<00:00, 95.53it/s]\nLoading weights:  86%|████████▋ | 344/398 [00:05<00:00, 95.15it/s]\nLoading weights:  89%|████████▉ | 355/398 [00:05<00:00, 95.67it/s]\nLoading weights:  92%|█████████▏| 366/398 [00:05<00:00, 95.64it/s]\nLoading weights:  95%|█████████▍| 377/398 [00:05<00:00, 95.16it/s]\nLoading weights:  97%|█████████▋| 388/398 [00:05<00:00, 94.62it/s]\nLoading weights: 100%|██████████| 398/398 [00:05<00:00, 69.75it/s]\n",
+  "duration_s": 139.3051153999986
+}

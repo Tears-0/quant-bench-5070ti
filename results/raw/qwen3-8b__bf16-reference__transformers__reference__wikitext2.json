@@ -1,0 +1,257 @@
+{
+  "record_version": 1,
+  "spec_hash": "sha256:7980c14b4176da544f1183583ad646b698f16c5d53ed1916ae478d164357ed92",
+  "environment_hash": "sha256:b1b030eee1ac9691d9d11b3fd8e03b8170d60ec4c02f5bee53aac03970813905",
+  "spec": {
+    "run_id": "qwen3-8b__bf16-reference__transformers__reference__wikitext2",
+    "spec_version": 1,
+    "model": {
+      "name": "Qwen3-8B",
+      "hf_repo": "Qwen/Qwen3-8B",
+      "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "tier": "B",
+      "params_total": 8190735360,
+      "params_non_embedding": 6946075648,
+      "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "quant": {
+      "format": "bf16",
+      "variant": "reference",
+      "bits_nominal": 16.0,
+      "imatrix": false,
+      "imatrix_source": null,
+      "calibration_dataset": null,
+      "artifact_path": "D:\\Projects\\quant-bench-5070ti\\models\\qwen3-8b\\hf",
+      "artifact_sha256": null,
+      "producer": null,
+      "producer_version": null,
+      "publisher": null,
+      "publisher_revision": null
+    },
+    "engine": {
+      "name": "transformers",
+      "version": null,
+      "commit": null,
+      "attention_backend": "sdpa",
+      "kv_cache_dtype": null,
+      "n_gpu_layers": null,
+      "flags": [],
+      "extra": {
+        "cpu_offload": true
+      }
+    },
+    "workload": {
+      "kind": "quality",
+      "batch_size": 1,
+      "prompt_tokens": 512,
+      "generate_tokens": 0,
+      "ignore_eos": true,
+      "temperature": 0.0,
+      "seed": 1337,
+      "eval_config": "wikitext2"
+    },
+    "protocol": {
+      "warmup_iters": 0,
+      "measured_iters": 1,
+      "cooldown_target_c": 50,
+      "cooldown_timeout_s": 300,
+      "clocks_locked": false,
+      "timeout_s": 86400,
+      "sample_hz": 10.0
+    }
+  },
+  "status": "ok",
+  "synthetic": false,
+  "environment": {
+    "driver": "617.14",
+    "cuda_runtime": "12.8",
+    "torch": "2.11.0+cu128",
+    "torch_arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "gpu_uuid": "GPU-943140c6-55d3-370c-56e4-67efaeeab433",
+    "vram_total_mb": 16303,
+    "is_wsl": false,
+    "cpu": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "ram_gb": 31.3,
+    "os": "Windows 11",
+    "python": "3.12.13",
+    "hostname": "DESKTOP-7IMNI54",
+    "nvml_driver": "617.14",
+    "timestamp_utc": "2026-10-29T16:03:38Z"
+  },
+  "engine_metadata": {
+    "name": "transformers",
+    "version": "5.20.1",
+    "commit": null,
+    "attention_backend": "sdpa",
+    "kv_cache_dtype": null,
+    "kernels": [],
+    "binary_path": null,
+    "extra": {
+      "torch": "2.11.0+cu128",
+      "dtype": "torch.bfloat16",
+      "attn_implementation": "sdpa"
+    }
+  },
+  "latency": {
+    "ttft_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "itl_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "decode_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "prefill_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "e2e_latency_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "throughput_tok_s_total": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "per_token_timestamps_ms": []
+  },
+  "memory": {
+    "vram_weights_mb": 12227.4990234375,
+    "vram_kv_mb": null,
+    "vram_peak_allocated_mb": null,
+    "vram_peak_nvsmi_mb": 14757.63671875,
+    "vram_baseline_nvsmi_mb": 0.2578125,
+    "vram_peak_attributed_mb": 14757.63671875,
+    "vram_accounting": "per_process_wddm",
+    "vram_shared_peak_mb": 80.0,
+    "effective_bpw": 16.0,
+    "weight_file_bytes": 16381516776,
+    "weight_bytes_non_embedding": 13892151296,
+    "load_time_s": 14.9183972000028
+  },
+  "power": {
+    "power_avg_w": 174.33463632075473,
+    "power_peak_w": 222.099,
+    "energy_j": 36957.29727147936,
+    "tokens_per_joule": null,
+    "sm_clock_avg_mhz": 2506.841037735849,
+    "gpu_temp_start_c": 43.0,
+    "gpu_temp_end_c": 48.0,
+    "throttle_reasons": [
+      "sw_power_cap",
+      "unknown_0x400"
+    ],
+    "throttled": false,
+    "throttled_fraction": 0.0,
+    "power_capped": true,
+    "power_capped_fraction": 0.0047169811320754715,
+    "samples_n": 2120,
+    "sample_hz_effective": 9.999310373189365
+  },
+  "quality": {
+    "reference_id": "qwen3-8b-fp16@cee1a0eae5e8",
+    "eval_stream_sha": "sha256:cee1a0eae5e8af2397d9b634b4407c9942dfc192d2b810882dab3f80e5b7af9d",
+    "ppl_wikitext2": 9.454346085837155,
+    "ppl_config": {
+      "ctx": 2048,
+      "stride": 2048,
+      "tokens": 298792,
+      "add_bos": false,
+      "scoring": "every position of each non-overlapping chunk except the first"
+    },
+    "ppl_reference": 9.454346085837155,
+    "kl_div": {
+      "mean": null,
+      "p90": null,
+      "p99": null,
+      "max": null,
+      "topk": 128,
+      "tail_mass_estimated": false,
+      "estimator": "topk-reference"
+    },
+    "top1_agreement": null,
+    "top5_agreement": null,
+    "lm_eval": {},
+    "lm_eval_limit": null,
+    "longctx_retrieval": {},
+    "scored_by_engine": "transformers",
+    "token_stream_verified": true,
+    "calibration_disjoint_from_eval": null
+  },
+  "warnings": [
+    "eval config asks for add_bos but this tokenizer has no BOS token; chunks are scored without one (recorded as add_bos=false)"
+  ],
+  "artifacts": {
+    "reference_logprobs": "D:\\Projects\\quant-bench-5070ti\\reference_cache\\qwen3-8b\\reference-64a5bdbad4507998c76bde1a.npz",
+    "reference_tail_mass": "mean=1.583e-02 p99=2.148e-01 max=9.075e-01"
+  },
+  "error": null,
+  "stderr_tail": "W1030 00:03:45.391000 30008 .venv-hf\\Lib\\site-packages\\torch\\distributed\\elastic\\multiprocessing\\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.\n\nLoading weights:   0%|          | 0/399 [00:00<?, ?it/s]\nLoading weights:   1%|▏         | 5/399 [00:00<00:08, 48.29it/s]\nLoading weights:   3%|▎         | 10/399 [00:00<00:11, 32.46it/s]\nLoading weights:   4%|▍         | 17/399 [00:00<00:09, 40.83it/s]\nLoading weights:   6%|▌         | 22/399 [00:00<00:11, 33.86it/s]\nLoading weights:   7%|▋         | 29/399 [00:00<00:10, 34.63it/s]\nLoading weights:   9%|▉         | 37/399 [00:00<00:08, 41.77it/s]\nLoading weights:  11%|█         | 42/399 [00:01<00:09, 36.51it/s]\nLoading weights:  12%|█▏        | 48/399 [00:01<00:10, 34.14it/s]\nLoading weights:  15%|█▌        | 60/399 [00:01<00:06, 49.34it/s]\nLoading weights:  17%|█▋        | 66/399 [00:01<00:08, 40.64it/s]\nLoading weights:  19%|█▉        | 75/399 [00:01<00:08, 38.60it/s]\nLoading weights:  22%|██▏       | 88/399 [00:02<00:06, 47.63it/s]\nLoading weights:  24%|██▎       | 94/399 [00:02<00:06, 48.57it/s]\nLoading weights:  25%|██▌       | 100/399 [00:02<00:07, 40.17it/s]\nLoading weights:  27%|██▋       | 109/399 [00:02<00:07, 40.50it/s]\nLoading weights:  29%|██▊       | 114/399 [00:03<00:10, 28.05it/s]\nLoading weights:  33%|███▎      | 132/399 [00:03<00:06, 43.05it/s]\nLoading weights:  34%|███▍      | 137/399 [00:03<00:05, 43.96it/s]\nLoading weights:  36%|███▌      | 142/399 [00:03<00:07, 34.06it/s]\nLoading weights:  38%|███▊      | 152/399 [00:03<00:06, 38.12it/s]\nLoading weights:  40%|████      | 160/399 [00:03<00:05, 44.24it/s]\nLoading weights:  42%|████▏     | 166/399 [00:04<00:06, 35.52it/s]\nLoading weights:  44%|████▍     | 176/399 [00:04<00:06, 36.21it/s]\nLoading weights:  46%|████▌     | 184/399 [00:04<00:06, 32.18it/s]\nLoading weights:  49%|████▉     | 197/399 [00:05<00:05, 35.90it/s]\nLoading weights:  52%|█████▏    | 208/399 [00:05<00:04, 44.52it/s]\nLoading weights:  54%|█████▎    | 214/399 [00:05<00:04, 41.44it/s]\nLoading weights:  55%|█████▌    | 221/399 [00:05<00:04, 41.39it/s]\nLoading weights:  57%|█████▋    | 226/399 [00:05<00:04, 40.53it/s]\nLoading weights:  58%|█████▊    | 232/399 [00:05<00:04, 39.91it/s]\nLoading weights:  59%|█████▉    | 237/399 [00:06<00:04, 36.67it/s]\nLoading weights:  60%|██████    | 241/399 [00:06<00:05, 30.49it/s]\nLoading weights:  63%|██████▎   | 251/399 [00:06<00:04, 35.93it/s]\nLoading weights:  64%|██████▍   | 257/399 [00:06<00:03, 37.45it/s]\nLoading weights:  66%|██████▌   | 263/399 [00:06<00:03, 37.67it/s]\nLoading weights:  67%|██████▋   | 268/399 [00:06<00:03, 37.42it/s]\nLoading weights:  69%|██████▊   | 274/399 [00:07<00:03, 38.07it/s]\nLoading weights:  70%|███████   | 280/399 [00:07<00:03, 38.79it/s]\nLoading weights:  71%|███████▏  | 285/399 [00:07<00:03, 32.16it/s]\nLoading weights:  74%|███████▍  | 296/399 [00:07<00:02, 34.47it/s]\nLoading weights:  77%|███████▋  | 307/399 [00:07<00:02, 40.38it/s]\nLoading weights:  79%|███████▊  | 314/399 [00:08<00:01, 42.91it/s]\nLoading weights:  80%|███████▉  | 319/399 [00:08<00:01, 40.12it/s]\nLoading weights:  81%|████████  | 324/399 [00:08<00:01, 38.49it/s]\nLoading weights:  83%|████████▎ | 330/399 [00:08<00:02, 33.39it/s]\nLoading weights:  84%|████████▎ | 334/399 [00:09<00:02, 22.75it/s]\nLoading weights:  84%|████████▍ | 337/399 [00:09<00:02, 21.65it/s]\nLoading weights:  87%|████████▋ | 347/399 [00:09<00:01, 32.42it/s]\nLoading weights:  88%|████████▊ | 351/399 [00:09<00:01, 25.40it/s]\nLoading weights:  89%|████████▉ | 355/399 [00:09<00:01, 25.48it/s]\nLoading weights:  90%|████████▉ | 358/399 [00:09<00:01, 23.25it/s]\nLoading weights:  90%|█████████ | 361/399 [00:10<00:01, 22.34it/s]\nLoading weights:  91%|█████████ | 364/399 [00:10<00:01, 21.11it/s]\nLoading weights: 100%|██████████| 399/399 [00:10<00:00, 38.58it/s]\nSome parameters are on the meta device because they were offloaded to the cpu.\n",
+  "duration_s": 233.468987500004
+}

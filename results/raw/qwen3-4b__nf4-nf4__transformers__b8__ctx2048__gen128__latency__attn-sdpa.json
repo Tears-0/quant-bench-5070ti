@@ -1,0 +1,245 @@
+{
+  "record_version": 1,
+  "spec_hash": "sha256:74254925643a1a9a2858f6adb406f26ba1931bfec9f3c83c02df157011fcaac9",
+  "environment_hash": "sha256:b1b030eee1ac9691d9d11b3fd8e03b8170d60ec4c02f5bee53aac03970813905",
+  "spec": {
+    "run_id": "qwen3-4b__nf4-nf4__transformers__b8__ctx2048__gen128__latency__attn-sdpa",
+    "spec_version": 1,
+    "model": {
+      "name": "Qwen3-4B",
+      "hf_repo": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "tier": "A",
+      "params_total": 4022468096,
+      "params_non_embedding": 3633511936,
+      "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "quant": {
+      "format": "nf4",
+      "variant": "NF4",
+      "bits_nominal": 4.0,
+      "imatrix": false,
+      "imatrix_source": null,
+      "calibration_dataset": null,
+      "artifact_path": null,
+      "artifact_sha256": null,
+      "producer": null,
+      "producer_version": null,
+      "publisher": null,
+      "publisher_revision": null
+    },
+    "engine": {
+      "name": "transformers",
+      "version": null,
+      "commit": null,
+      "attention_backend": "sdpa",
+      "kv_cache_dtype": "auto",
+      "n_gpu_layers": null,
+      "flags": [],
+      "extra": {}
+    },
+    "workload": {
+      "kind": "latency",
+      "batch_size": 8,
+      "prompt_tokens": 2048,
+      "generate_tokens": 128,
+      "ignore_eos": true,
+      "temperature": 0.0,
+      "seed": 1337,
+      "eval_config": null
+    },
+    "protocol": {
+      "warmup_iters": 2,
+      "measured_iters": 5,
+      "cooldown_target_c": 50,
+      "cooldown_timeout_s": 300,
+      "clocks_locked": false,
+      "timeout_s": 2400,
+      "sample_hz": 10.0
+    }
+  },
+  "status": "oom",
+  "synthetic": false,
+  "environment": {
+    "driver": "617.14",
+    "cuda_runtime": "12.8",
+    "torch": "2.11.0+cu128",
+    "torch_arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "gpu_uuid": "GPU-943140c6-55d3-370c-56e4-67efaeeab433",
+    "vram_total_mb": 16303,
+    "is_wsl": false,
+    "cpu": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "ram_gb": 31.3,
+    "os": "Windows 11",
+    "python": "3.12.13",
+    "hostname": "DESKTOP-7IMNI54",
+    "nvml_driver": "617.14",
+    "timestamp_utc": "2026-10-31T07:23:07Z"
+  },
+  "engine_metadata": {
+    "name": "transformers",
+    "version": "5.20.1",
+    "commit": null,
+    "attention_backend": "sdpa",
+    "kv_cache_dtype": null,
+    "kernels": [],
+    "binary_path": null,
+    "extra": {
+      "torch": "2.11.0+cu128",
+      "dtype": "torch.bfloat16",
+      "attn_implementation": "sdpa"
+    }
+  },
+  "latency": {
+    "ttft_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "itl_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "decode_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "prefill_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "e2e_latency_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "throughput_tok_s_total": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "per_token_timestamps_ms": []
+  },
+  "memory": {
+    "vram_weights_mb": 2554.4052734375,
+    "vram_kv_mb": null,
+    "vram_peak_allocated_mb": null,
+    "vram_peak_nvsmi_mb": null,
+    "vram_baseline_nvsmi_mb": 0.2578125,
+    "vram_peak_attributed_mb": null,
+    "vram_accounting": null,
+    "vram_shared_peak_mb": null,
+    "effective_bpw": null,
+    "weight_file_bytes": null,
+    "weight_bytes_non_embedding": null,
+    "load_time_s": 8.631489000001238
+  },
+  "power": {
+    "power_avg_w": null,
+    "power_peak_w": null,
+    "energy_j": null,
+    "tokens_per_joule": null,
+    "sm_clock_avg_mhz": null,
+    "gpu_temp_start_c": 50.0,
+    "gpu_temp_end_c": null,
+    "throttle_reasons": [],
+    "throttled": false,
+    "throttled_fraction": null,
+    "power_capped": false,
+    "power_capped_fraction": null,
+    "samples_n": 0,
+    "sample_hz_effective": null
+  },
+  "quality": {
+    "reference_id": null,
+    "eval_stream_sha": null,
+    "ppl_wikitext2": null,
+    "ppl_config": null,
+    "ppl_reference": null,
+    "kl_div": {
+      "mean": null,
+      "p90": null,
+      "p99": null,
+      "max": null,
+      "topk": null,
+      "tail_mass_estimated": false,
+      "estimator": null
+    },
+    "top1_agreement": null,
+    "top5_agreement": null,
+    "lm_eval": {},
+    "lm_eval_limit": null,
+    "longctx_retrieval": {},
+    "scored_by_engine": null,
+    "token_stream_verified": null,
+    "calibration_disjoint_from_eval": null
+  },
+  "warnings": [
+    "bitsandbytes NF4 is included as a convenience baseline, not a fast path"
+  ],
+  "artifacts": {
+    "prompt_source": "eval_stream"
+  },
+  "error": "CUDA out of memory. Tried to allocate 1024.00 MiB. GPU 0 has a total capacity of 15.89 GiB of which 0 bytes is free. Of the allocated memory 13.63 GiB is allocated by PyTorch, and 1.30 GiB is reserved by PyTorch but unallocated. If reserved but unallocated memory is large try setting PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True to avoid fragmentation.  See documentation for Memory Management  (https://docs.pytorch.org/docs/stable/notes/cuda.html#optimizing-memory-usage-with-pytorch-cuda-alloc-conf)",
+  "stderr_tail": "W1031 15:23:10.563000 17316 .venv-hf\\Lib\\site-packages\\torch\\utils\\flop_counter.py:29] triton not found; flop counting will not work for triton kernels\nW1031 15:23:15.181000 17316 .venv-hf\\Lib\\site-packages\\torch\\distributed\\elastic\\multiprocessing\\redirects.py:29] NOTE: Redirects are currently not supported in Windows or MacOs.\n\nLoading weights:   0%|          | 0/398 [00:00<?, ?it/s]\nLoading weights:   0%|          | 1/398 [00:01<06:58,  1.05s/it]\nLoading weights:   1%|          | 3/398 [00:01<02:30,  2.63it/s]\nLoading weights:   2%|▏         | 9/398 [00:01<00:40,  9.50it/s]\nLoading weights:   4%|▍         | 15/398 [00:01<00:23, 16.57it/s]\nLoading weights:   6%|▋         | 25/398 [00:01<00:12, 29.13it/s]\nLoading weights:   8%|▊         | 31/398 [00:01<00:10, 34.07it/s]\nLoading weights:   9%|▉         | 37/398 [00:01<00:09, 38.66it/s]\nLoading weights:  12%|█▏        | 47/398 [00:02<00:07, 49.62it/s]\nLoading weights:  14%|█▎        | 54/398 [00:02<00:06, 53.86it/s]\nLoading weights:  15%|█▌        | 61/398 [00:02<00:06, 51.64it/s]\nLoading weights:  18%|█▊        | 70/398 [00:02<00:05, 56.71it/s]\nLoading weights:  20%|██        | 80/398 [00:02<00:05, 61.21it/s]\nLoading weights:  22%|██▏       | 87/398 [00:02<00:05, 60.70it/s]\nLoading weights:  24%|██▎       | 94/398 [00:02<00:05, 53.89it/s]\nLoading weights:  26%|██▌       | 103/398 [00:03<00:05, 56.31it/s]\nLoading weights:  28%|██▊       | 113/398 [00:03<00:04, 60.64it/s]\nLoading weights:  30%|███       | 120/398 [00:03<00:04, 59.96it/s]\nLoading weights:  32%|███▏      | 127/398 [00:03<00:05, 53.46it/s]\nLoading weights:  34%|███▍      | 136/398 [00:03<00:04, 55.63it/s]\nLoading weights:  37%|███▋      | 146/398 [00:03<00:04, 59.99it/s]\nLoading weights:  38%|███▊      | 153/398 [00:03<00:04, 60.28it/s]\nLoading weights:  40%|████      | 160/398 [00:04<00:04, 53.57it/s]\nLoading weights:  42%|████▏     | 168/398 [00:04<00:03, 59.29it/s]\nLoading weights:  44%|████▍     | 175/398 [00:04<00:03, 59.40it/s]\nLoading weights:  46%|████▌     | 182/398 [00:04<00:04, 51.86it/s]\nLoading weights:  48%|████▊     | 191/398 [00:04<00:03, 55.21it/s]\nLoading weights:  51%|█████     | 201/398 [00:04<00:03, 59.17it/s]\nLoading weights:  52%|█████▏    | 208/398 [00:04<00:03, 59.00it/s]\nLoading weights:  54%|█████▍    | 214/398 [00:04<00:03, 51.55it/s]\nLoading weights:  56%|█████▋    | 224/398 [00:05<00:03, 56.91it/s]\nLoading weights:  59%|█████▉    | 234/398 [00:05<00:02, 59.70it/s]\nLoading weights:  61%|██████    | 241/398 [00:05<00:02, 58.99it/s]\nLoading weights:  62%|██████▏   | 247/398 [00:05<00:02, 50.95it/s]\nLoading weights:  65%|██████▍   | 257/398 [00:05<00:02, 55.88it/s]\nLoading weights:  67%|██████▋   | 267/398 [00:05<00:02, 60.26it/s]\nLoading weights:  69%|██████▉   | 274/398 [00:05<00:02, 60.81it/s]\nLoading weights:  71%|███████   | 281/398 [00:06<00:02, 54.52it/s]\nLoading weights:  73%|███████▎  | 290/398 [00:06<00:01, 56.67it/s]\nLoading weights:  75%|███████▌  | 300/398 [00:06<00:01, 60.66it/s]\nLoading weights:  77%|███████▋  | 307/398 [00:06<00:01, 60.67it/s]\nLoading weights:  79%|███████▉  | 314/398 [00:06<00:01, 54.06it/s]\nLoading weights:  81%|████████  | 323/398 [00:06<00:01, 57.09it/s]\nLoading weights:  84%|████████▎ | 333/398 [00:06<00:01, 61.02it/s]\nLoading weights:  85%|████████▌ | 340/398 [00:07<00:00, 60.14it/s]\nLoading weights:  87%|████████▋ | 347/398 [00:07<00:00, 53.40it/s]\nLoading weights:  89%|████████▉ | 355/398 [00:07<00:00, 59.30it/s]\nLoading weights:  91%|█████████ | 362/398 [00:07<00:00, 58.31it/s]\nLoading weights:  93%|█████████▎| 369/398 [00:07<00:00, 52.48it/s]\nLoading weights:  95%|█████████▍| 377/398 [00:07<00:00, 58.52it/s]\nLoading weights:  96%|█████████▋| 384/398 [00:07<00:00, 58.49it/s]\nLoading weights:  98%|█████████▊| 391/398 [00:08<00:00, 50.54it/s]\nLoading weights: 100%|██████████| 398/398 [00:08<00:00, 48.98it/s]\n",
+  "duration_s": 23.581595300000117
+}

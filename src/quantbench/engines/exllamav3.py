@@ -54,7 +54,14 @@ KV_BITS = {"q8_0": 8, "q6": 6, "q5": 5, "q4_0": 4}
 
 
 def _is_oom(exc: BaseException) -> bool:
-    return "out of memory" in str(exc).lower() or type(exc).__name__ == "OutOfMemoryError"
+    # the loader's own pre-check ("Insufficient VRAM in split for model and cache") is an
+    # OOM too: it refuses a model + cache that does not fit rather than letting CUDA fail
+    text = str(exc).lower()
+    return (
+        "out of memory" in text
+        or "insufficient vram" in text
+        or type(exc).__name__ == "OutOfMemoryError"
+    )
 
 
 class ExLlamaV3Engine(BaseEngine):

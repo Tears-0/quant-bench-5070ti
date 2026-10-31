@@ -419,23 +419,58 @@ the harness fixes are covered by regression tests.
   shingles occur in the calibration set (positive control: the test split against itself,
   100%). Accepted and documented in `quantize/exl3.py`.
 
+### Harness defect: ExLlamaV3's own VRAM pre-check was recorded as `engine_unsupported`
+
+* **Found:** 2026-10-31, in the core native block
+* **Detail:** `qwen3-8b` EXL3 4.0 at batch 16 × 8,192 context failed at load with
+  `RuntimeError: Insufficient VRAM in split for model and cache`. ExLlamaV3 checks the model
+  plus cache against free VRAM itself, before CUDA can fail. The adapter recognised only
+  "out of memory", so the run was recorded as `engine_unsupported` rather than `oom`. That
+  hid a fit/no-fit row.
+* **Resolution:** the adapter's OOM test also matches "insufficient vram". The run was
+  repeated and now records `oom`. The same shape fails identically in llama.cpp: 16 × 8,448
+  tokens × 144 KiB/token = a 19,008 MiB KV cache on a 16,303 MiB card.
+
+### 32K context on 14B: borderline spills even with "Prefer No Sysmem Fallback"
+
+* **Found:** 2026-10-31, in the core native block
+* **Detail:** with the owner's "Prefer No Sysmem Fallback" setting, these two runs still
+  showed WDDM shared memory:
+
+  | Run (b1, 32K context) | Dedicated peak (this process) | Shared peak |
+  |---|---|---|
+  | `qwen3-14b` Q5_K_M (llama.cpp) | 15,086 MiB | 280 MiB |
+  | `qwen3-14b` EXL3 4.0 (ExLlamaV3) | 14,518 MiB | 400 MiB |
+
+  In both cases the device as a whole was within 1 GiB of full. The policy is a *preference*.
+  When the card is overcommitted counting other processes (the desktop compositor and open
+  apps), Windows' video memory manager can still demote allocations to system RAM. The same
+  model at Q4_K_M and IQ4_XS peaked at 13,736 and 12,908 MiB with only the usual 152 MiB of
+  pinned host buffers, and recorded `ok`.
+* **Resolution:** none needed. The spill rule classified both as `oom`, and their timings are
+  excluded. They are marked *borderline* in the OOM ledger: on a headless card, or with
+  fewer desktop apps holding VRAM, either might fit. Whether they fit depends on
+  what else holds VRAM, which the record cannot capture.
+
 ---
 
 ## Runtime failures
 
-_The M1 `smoke` latency runs (2 configurations) completed with `status: ok`. No runtime
-failures yet. This section must not be padded with anticipated failures — a predicted error
-is not a finding._
+_Core profile, native-Windows block (140 runs on llama.cpp, Transformers and ExLlamaV3,
+2026-10-31): 133 `ok` and 7 `oom`. There were no crashes, `build_failed` or
+`engine_unsupported` results; one OOM was first misfiled, as described above. Every failure
+is a capacity limit, listed in the OOM ledger below. The 48 vLLM runs have not run yet: their
+AWQ/GPTQ artifacts need a C compiler in WSL2 (see the GPTQModel entry)._
 
 Expected candidates, to be confirmed or refuted empirically (§3.2, §12):
 
-| Candidate | What would confirm it |
-|---|---|
-| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` |
-| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this |
-| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error |
-| Tier C (14B) OOMs at 5-bit and above | `status: "oom"` recorded with the context and batch at which it happened — the fit/no-fit table is the deliverable |
-| FlashAttention build unavailable for `sm_120` | Engine preflight reports the backend as unavailable; the run records whichever backend was actually used |
+| Candidate | What would confirm it | Status |
+|---|---|---|
+| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` | not yet run |
+| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this | not yet run |
+| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error | not yet run |
+| Tier C (14B) OOMs at 5-bit and above | `status: "oom"` recorded with the context and batch at which it happened — the fit/no-fit table is the deliverable | **partly confirmed**: 14B Q5_K_M fits at 2K and 8K context (b1) and fails only at 32K (borderline) |
+| FlashAttention build unavailable for `sm_120` | Engine preflight reports the backend as unavailable; the run records whichever backend was actually used | not yet run |
 
 ## OOM ledger
 
@@ -444,4 +479,15 @@ owner wants, so it is published even though every row is a failure.
 
 | Model | Format | Engine | Batch | Context | KV dtype | Peak VRAM before OOM |
 |---|---|---|---|---|---|---|
-| — | — | — | — | — | — | — |
+| Qwen3-8B | GGUF Q4_K_M | llama.cpp | 16 | 8,192 | f16 | — (failed at context creation: 19,008 MiB KV cache requested) |
+| Qwen3-8B | GGUF Q5_K_M | llama.cpp | 16 | 8,192 | f16 | — (same 19,008 MiB KV request) |
+| Qwen3-8B | GGUF IQ4_XS | llama.cpp | 16 | 8,192 | f16 | — (same 19,008 MiB KV request) |
+| Qwen3-8B | EXL3 4.0 bpw | ExLlamaV3 | 16 | 8,192 | fp16 | — (refused by the loader's VRAM pre-check) |
+| Qwen3-4B | bitsandbytes NF4 | Transformers | 8 | 2,048 | bf16 | 13.63 GiB allocated + 1.30 GiB reserved; a 1,024 MiB request failed |
+| Qwen3-14B | GGUF Q5_K_M | llama.cpp | 1 | 32,768 | f16 | 15,086 MiB dedicated + 280 MiB spilled (*borderline*) |
+| Qwen3-14B | EXL3 4.0 bpw | ExLlamaV3 | 1 | 32,768 | fp16 | 14,518 MiB dedicated + 400 MiB spilled (*borderline*) |
+
+Every other core configuration fits. The largest that fit: 8B at b16 × 2,048 on every format
+(peak 11.6 GB for EXL3); 8B at b4 × 8,192; and 14B Q4_K_M and IQ4_XS at 32K context.
+Records do not keep a "peak before OOM" for failures at load, because nothing was allocated
+yet; the requested size from the engine's own error is given instead.

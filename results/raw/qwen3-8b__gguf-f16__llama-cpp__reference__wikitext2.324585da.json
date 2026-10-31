@@ -1,0 +1,246 @@
+{
+  "record_version": 1,
+  "spec_hash": "sha256:324585da68b198309273dae98a8d206c537f1bc215b71b07e98a03b7eac21800",
+  "environment_hash": "sha256:0c2ba869992b71f7147332e458af295e8df1714f61cbc6e95527d6773956daff",
+  "spec": {
+    "run_id": "qwen3-8b__gguf-f16__llama-cpp__reference__wikitext2",
+    "spec_version": 1,
+    "model": {
+      "name": "Qwen3-8B",
+      "hf_repo": "Qwen/Qwen3-8B",
+      "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+      "tier": "B",
+      "params_total": 8190735360,
+      "params_non_embedding": 6946075648,
+      "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "quant": {
+      "format": "gguf",
+      "variant": "F16",
+      "bits_nominal": 16.0,
+      "imatrix": false,
+      "imatrix_source": null,
+      "calibration_dataset": null,
+      "artifact_path": "models/qwen3-8b/qwen3-8b-f16.gguf",
+      "artifact_sha256": "sha256:498e3b45bb13a76ffe8300a277e88dc492d9939c76d6ad332980bb7e87936258",
+      "producer": "llama-quantize",
+      "producer_version": null,
+      "publisher": null,
+      "publisher_revision": null
+    },
+    "engine": {
+      "name": "llama.cpp",
+      "version": null,
+      "commit": null,
+      "attention_backend": "cuda-fa",
+      "kv_cache_dtype": "f16",
+      "n_gpu_layers": null,
+      "flags": [],
+      "extra": {}
+    },
+    "workload": {
+      "kind": "quality",
+      "batch_size": 1,
+      "prompt_tokens": 512,
+      "generate_tokens": 0,
+      "ignore_eos": true,
+      "temperature": 0.0,
+      "seed": 1337,
+      "eval_config": "wikitext2"
+    },
+    "protocol": {
+      "warmup_iters": 0,
+      "measured_iters": 1,
+      "cooldown_target_c": 50,
+      "cooldown_timeout_s": 300,
+      "clocks_locked": false,
+      "timeout_s": 86400,
+      "sample_hz": 10.0
+    }
+  },
+  "status": "ok",
+  "synthetic": false,
+  "environment": {
+    "driver": "617.14",
+    "cuda_runtime": null,
+    "torch": null,
+    "torch_arch_list": [],
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "gpu_uuid": "GPU-943140c6-55d3-370c-56e4-67efaeeab433",
+    "vram_total_mb": 16303,
+    "is_wsl": false,
+    "cpu": "Intel64 Family 6 Model 198 Stepping 2, GenuineIntel",
+    "ram_gb": 31.3,
+    "os": "Windows 11",
+    "python": "3.12.13",
+    "hostname": "DESKTOP-7IMNI54",
+    "nvml_driver": "617.14",
+    "timestamp_utc": "2026-10-31T06:03:27Z"
+  },
+  "engine_metadata": {
+    "name": "llama.cpp",
+    "version": "b11706",
+    "commit": "f74e2fa6a",
+    "attention_backend": "cuda-fa",
+    "kv_cache_dtype": null,
+    "kernels": [],
+    "binary_path": "D:\\Projects\\quant-bench-5070ti\\tools\\llama.cpp\\b11706\\bin\\llama-server.EXE",
+    "extra": {
+      "server_bin": "D:\\Projects\\quant-bench-5070ti\\tools\\llama.cpp\\b11706\\bin\\llama-server.EXE"
+    }
+  },
+  "latency": {
+    "ttft_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "itl_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "decode_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "prefill_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "e2e_latency_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "throughput_tok_s_total": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "per_token_timestamps_ms": []
+  },
+  "memory": {
+    "vram_weights_mb": null,
+    "vram_kv_mb": null,
+    "vram_peak_allocated_mb": null,
+    "vram_peak_nvsmi_mb": 14358.98828125,
+    "vram_baseline_nvsmi_mb": 0.0,
+    "vram_peak_attributed_mb": 14358.98828125,
+    "vram_accounting": "per_process_wddm",
+    "vram_shared_peak_mb": 770.0,
+    "effective_bpw": 16.000709981326136,
+    "weight_file_bytes": 16388044160,
+    "weight_bytes_non_embedding": 13892767744,
+    "load_time_s": 0.0
+  },
+  "power": {
+    "power_avg_w": 131.99682566585955,
+    "power_peak_w": 175.574,
+    "energy_j": 5446.372081295047,
+    "tokens_per_joule": null,
+    "sm_clock_avg_mhz": 2762.8837772397096,
+    "gpu_temp_start_c": 40.0,
+    "gpu_temp_end_c": 47.0,
+    "throttle_reasons": [
+      "sw_power_cap",
+      "unknown_0x400"
+    ],
+    "throttled": false,
+    "throttled_fraction": 0.0,
+    "power_capped": true,
+    "power_capped_fraction": 0.1937046004842615,
+    "samples_n": 413,
+    "sample_hz_effective": 9.998896893542454
+  },
+  "quality": {
+    "reference_id": "qwen3-8b-f16gguf@498e3b45bb13",
+    "eval_stream_sha": "sha256:9004c151b86a63d05454e3922f9eee72ffdb8e0c328716c50cbe2d074fc7b2f7",
+    "ppl_wikitext2": 7.937,
+    "ppl_config": {
+      "ctx": 2048,
+      "stride": 2048,
+      "tokens": 40920,
+      "add_bos": false,
+      "scoring": "llama-perplexity: positions 1024..2046 of each of 40 chunks"
+    },
+    "ppl_reference": 7.937,
+    "kl_div": {
+      "mean": null,
+      "p90": null,
+      "p99": null,
+      "max": null,
+      "topk": null,
+      "tail_mass_estimated": false,
+      "estimator": "llama-perplexity"
+    },
+    "top1_agreement": null,
+    "top5_agreement": null,
+    "lm_eval": {},
+    "lm_eval_limit": null,
+    "longctx_retrieval": {},
+    "scored_by_engine": "llama.cpp",
+    "token_stream_verified": true,
+    "calibration_disjoint_from_eval": null
+  },
+  "warnings": [
+    "the F16 base ran with 34/37 layers on the GPU (it exceeds VRAM); the base is a reference, so its duration and power are not comparable",
+    "770 MiB of shared GPU memory in use during a deliberately host-placed reference build; not an OOM, and its duration is not comparable"
+  ],
+  "artifacts": {
+    "llamacpp_kl_base": "D:\\Projects\\quant-bench-5070ti\\reference_cache\\qwen3-8b\\llamacpp-f16-781d409edd8fa1719d287574.kld"
+  },
+  "error": null,
+  "stderr_tail": null,
+  "duration_s": 41.66673659999924
+}
