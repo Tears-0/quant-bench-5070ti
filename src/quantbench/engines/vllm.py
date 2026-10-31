@@ -13,7 +13,7 @@ Blackwell hazards this adapter is built around (§3.2)
   in every run record.
 * AWQ on ``sm_120`` is reported to work through the ``awq_marlin`` kernel path, sometimes
   only with the Triton attention backend rather than FlashAttention. The attention backend
-  is therefore a *recorded, sweepable variable* (``VLLM_ATTENTION_BACKEND``), not an
+  is therefore a *recorded, sweepable variable* (``--attention-backend``), not an
   implementation detail.
 * Block-scaled FP8 via ``cutlass_scaled_mm`` has had ``sm_120`` gaps. FP8 is marked
   conditional in the format config: if the server refuses to start, the failure text lands
@@ -29,8 +29,11 @@ vLLM-served formats is routed to the designated scoring engine and the record sa
 from __future__ import annotations
 
 import os
+import re
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -50,22 +53,31 @@ from quantbench.engines.server import ManagedServer, find_binary, free_port, pos
 from quantbench.paths import logs_dir
 from quantbench.schema import RunSpec
 
-QUANT_ARG = {
-    "awq": "awq_marlin",
-    "gptq": "gptq_marlin",
-    "fp8": "fp8",
-    "bf16": None,
-    "fp16": None,
-}
+#: Formats this adapter serves. The quantization *method* is not forced: vLLM reads it from
+#: the checkpoint's ``quantization_config`` (llm-compressor writes AWQ/FP8 as
+#: ``compressed-tensors``; GPTQModel writes ``gptq``), and forcing e.g. ``awq_marlin`` onto a
+#: compressed-tensors checkpoint is a load error. Override per spec with
+#: ``engine.extra.quantization`` only when a comparison needs it. The kernel vLLM actually
+#: chose is read back from its log and recorded.
+SUPPORTED_FORMATS = {"awq", "gptq", "fp8", "bf16", "fp16"}
 
+#: Config value -> vLLM ``--attention-backend`` name. vLLM 0.32 no longer reads the
+#: ``VLLM_ATTENTION_BACKEND`` environment variable: setting it would silently leave every
+#: run on the automatic choice while the record claimed a specific backend.
 ATTENTION_BACKENDS = {
     "auto": None,
     "flash_attn": "FLASH_ATTN",
     "flashinfer": "FLASHINFER",
     "triton": "TRITON_ATTN",
     "triton_attn": "TRITON_ATTN",
-    "xformers": "XFORMERS",
 }
+
+_BACKEND_RE = re.compile(r"Using ([A-Z_]+)(?: attention)? backend", re.IGNORECASE)
+_KERNEL_RE = re.compile(
+    r"(?:Using|Selected) ([A-Za-z0-9_]+(?:Linear)?Kernel)\b|"
+    r"(?:Using|Selected) ([A-Za-z0-9_]*[Mm]arlin[A-Za-z0-9_]*)"
+)
+_QUANT_RE = re.compile(r"quantization=([A-Za-z0-9_\-]+)")
 
 
 class VllmEngine(BaseEngine):
@@ -82,12 +94,15 @@ class VllmEngine(BaseEngine):
     def preflight(self, spec: RunSpec) -> PreflightResult:
         warnings: list[str] = []
         try:
-            binary = find_binary("vllm", "VLLM_BIN")
+            # The engine env's own entry point first (the harness runs under that venv's
+            # interpreter, usually without the venv activated), then VLLM_BIN / PATH.
+            sibling = Path(sys.executable).with_name("vllm")
+            binary = str(sibling) if sibling.exists() else find_binary("vllm", "VLLM_BIN")
         except EngineUnsupported as exc:
             return PreflightResult(ok=False, reason=str(exc), can_generate=False)
         self._meta["binary"] = binary
 
-        if spec.quant.format not in QUANT_ARG:
+        if spec.quant.format not in SUPPORTED_FORMATS:
             return PreflightResult(
                 ok=False,
                 reason=f"vLLM adapter has no mapping for format {spec.quant.format!r}",
@@ -124,15 +139,17 @@ class VllmEngine(BaseEngine):
             str(max(1, w.batch_size)),
             "--seed",
             str(w.seed),
-            "--disable-log-requests",
+            # (request logging is off by default since vLLM 0.2x; --disable-log-requests is gone)
             # Prefix caching would turn the second measured iteration into a cache hit and
             # silently delete prefill from the measurement (§6.5).
             "--no-enable-prefix-caching",
         ]
         if e.extra.get("enforce_eager"):
             cmd.append("--enforce-eager")
-        if quant := QUANT_ARG.get(spec.quant.format):
-            cmd += ["--quantization", quant]
+        if quant := e.extra.get("quantization"):
+            cmd += ["--quantization", str(quant)]
+        if backend := ATTENTION_BACKENDS.get((e.attention_backend or "auto").lower()):
+            cmd += ["--attention-backend", backend]
         if e.kv_cache_dtype and e.kv_cache_dtype != "auto":
             cmd += ["--kv-cache-dtype", e.kv_cache_dtype]
         if spec.model.revision and not spec.quant.artifact_path:
@@ -146,8 +163,6 @@ class VllmEngine(BaseEngine):
         port = free_port()
         env: dict[str, str] = {}
         backend = ATTENTION_BACKENDS.get((spec.engine.attention_backend or "auto").lower())
-        if backend:
-            env["VLLM_ATTENTION_BACKEND"] = backend
         env["VLLM_LOGGING_LEVEL"] = os.environ.get("VLLM_LOGGING_LEVEL", "INFO")
 
         log_path = logs_dir() / f"vllm-{spec.run_id}.log"
@@ -167,7 +182,20 @@ class VllmEngine(BaseEngine):
             self.server.classify_exit()
             raise
         load_time = time.perf_counter() - t0
-        self._meta["attention_backend"] = backend or "auto"
+        log_text = self.server.tail(400_000)
+        # what vLLM actually did, not what it was asked to do
+        resolved = _BACKEND_RE.findall(log_text)
+        self._meta["attention_backend_requested"] = backend or "auto"
+        self._meta["attention_backend"] = resolved[-1] if resolved else (backend or "auto")
+        self._meta["kernels"] = sorted(
+            {a or b for a, b in _KERNEL_RE.findall(log_text) if (a or b)}
+        )
+        if m := _QUANT_RE.search(log_text):
+            self._meta["quantization"] = m.group(1)
+        if backend and resolved and resolved[-1].upper() != backend.upper():
+            raise EngineUnsupported(
+                f"vLLM was asked for attention backend {backend} but used {resolved[-1]}"
+            )
         self._meta["kv_cache_dtype"] = spec.engine.kv_cache_dtype or "auto"
         self._loaded = True
         return LoadReport(
@@ -331,5 +359,10 @@ class VllmEngine(BaseEngine):
             attention_backend=self._meta.get("attention_backend"),
             kv_cache_dtype=self._meta.get("kv_cache_dtype"),
             binary_path=self._meta.get("binary"),
-            kernels=["awq_marlin"] if "awq" in self._model_id.lower() else [],
+            kernels=list(self._meta.get("kernels", [])),
+            extra={
+                k: self._meta[k]
+                for k in ("quantization", "attention_backend_requested")
+                if k in self._meta
+            },
         )

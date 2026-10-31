@@ -273,7 +273,9 @@ def models_prune(
 def quantize(
     model: Annotated[str, typer.Option(help="model name or config path")],
     formats: Annotated[str, typer.Option(help="comma-separated, e.g. gguf:Q4_K_M,awq,exl3:4.0")],
-    calibration: Annotated[Path | None, typer.Option(help="calibration text for imatrix")] = None,
+    calibration: Annotated[
+        Path | None, typer.Option(help="calibration text (imatrix, AWQ): one document per block")
+    ] = None,
     show_only: Annotated[
         bool, typer.Option("--show-only", help="print the plan, do not run")
     ] = False,
@@ -283,6 +285,12 @@ def quantize(
     source = models_dir() / model_cfg.slug / "hf"
     out_root = models_dir() / model_cfg.slug
     requests = [f.strip() for f in formats.split(",") if f.strip()]
+    if calibration is not None:
+        # §6.7: calibrating on the evaluation text is the field's classic own goal
+        eval_text = Path(load_eval("wikitext2").source)
+        if eval_text.exists() and calibration.resolve() == eval_text.resolve():
+            console.print(f"[red]{calibration} is the evaluation corpus; refusing (§6.7)[/]")
+            raise typer.Exit(2)
 
     console.print(f"[bold]{model_cfg.name}[/] <- {source}")
     for request in requests:
@@ -335,12 +343,16 @@ def _dispatch_quantize(
             if not imatrix_path.exists():
                 gguf.build_imatrix(f16, calibration, imatrix_path)
         base_variant = variant.removesuffix("-imat")
-        out = out_root / f"{slug}-{base_variant.lower()}{'-imat' if imatrix_path else ''}.gguf"
+        # matches gguf.yaml's artifact_pattern: only the "-imat" ablation arm carries the
+        # suffix; IQ4_XS always needs an imatrix, so it has no plain twin to distinguish
+        out = out_root / f"{slug}-{variant.lower()}.gguf"
         return gguf.quantize(f16, base_variant, out, imatrix_path=imatrix_path)
     if family == "awq":
         from quantbench.quantize import compressor
 
-        return compressor.quantize_awq(repo, out_root / f"{slug}-awq-int4", revision=revision)
+        if calibration is None:
+            raise ValueError("--calibration is required for AWQ (§6.7)")
+        return compressor.quantize_awq(source, out_root / f"{slug}-awq-int4", calibration)
     if family == "fp8":
         from quantbench.quantize import compressor
 
@@ -348,7 +360,9 @@ def _dispatch_quantize(
     if family == "gptq":
         from quantbench.quantize import gptqmodel
 
-        return gptqmodel.quantize_gptq(repo, out_root / f"{slug}-gptq-int4", revision=revision)
+        if calibration is None:
+            raise ValueError("--calibration is required for GPTQ (§6.7)")
+        return gptqmodel.quantize_gptq(source, out_root / f"{slug}-gptq-int4", calibration)
     if family == "exl3":
         from quantbench.quantize import exl3
 
@@ -384,7 +398,10 @@ def reference_build(
             help="default: from the model's reference_strategy (live = on-GPU)",
         ),
     ] = None,
-    force: Annotated[bool, typer.Option(help="rebuild even if cached")] = False,
+    force: Annotated[bool, typer.Option(help="rebuild the reference even if cached")] = False,
+    rebuild_stream: Annotated[
+        bool, typer.Option(help="also re-tokenize the evaluation stream (needs transformers)")
+    ] = False,
 ) -> None:
     """Build a model's quality reference once over the fixed eval stream (§5.2).
 
@@ -407,11 +424,13 @@ def reference_build(
     model_cfg = load_model(model)
     eval_cfg = load_eval(eval_config)
     stream_dir = eval_stream_mod.stream_dir(model_cfg, eval_cfg)
-    if (stream_dir / "tokens.npy").exists() and not force:
+    # The stream is content-hashed and shared by every engine: forcing a reference rebuild
+    # must not silently re-tokenize it (and the llama.cpp env has no tokenizer to do so).
+    if (stream_dir / "tokens.npy").exists() and not rebuild_stream:
         stream = eval_stream_mod.load_eval_stream(stream_dir)
     else:
         console.print("building the evaluation token stream (hashed, identical across engines)")
-        stream = eval_stream_mod.build_eval_stream(model_cfg, eval_cfg, force=force)
+        stream = eval_stream_mod.build_eval_stream(model_cfg, eval_cfg, force=rebuild_stream)
     console.print(f"  stream: {stream.n_tokens:,} tokens, sha {stream.sha}")
 
     model_ref = ModelRef(

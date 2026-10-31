@@ -424,6 +424,11 @@ class LlamaCppEngine(BaseEngine):
         """
         binary = _bin("llama-perplexity", "LLAMA_PERPLEXITY_BIN")
         ctx = int(tokens.get("ctx", 2048))
+        # A candidate must be fully resident (a partially CPU-resident model is a different
+        # experiment). The F16 base is a one-off reference, not a measurement: from Tier B
+        # up it exceeds 16 GB, so it may let --fit place layers on the CPU. Its log-probs
+        # are the same function either way; the placement is recorded.
+        writing_base = "write_kl_base" in tokens
         cmd = [
             binary,
             "-m",
@@ -435,11 +440,15 @@ class LlamaCppEngine(BaseEngine):
             "-b",
             str(max(ctx, 2048)),
             "-ngl",
-            "all",
+            "auto" if writing_base else "all",
             "--fit",
-            "off",
+            "on" if writing_base else "off",
             "--seed",
             str(spec.workload.seed),
+            # load_tensors' "offloaded N/M layers" and buffer sizes are only printed at
+            # verbosity 4; without them the full-offload check below cannot fire
+            "-lv",
+            "4",
         ]
         backend = (spec.engine.attention_backend or "auto").lower()
         cmd += [
@@ -481,7 +490,7 @@ class LlamaCppEngine(BaseEngine):
             )
         native = parse_perplexity_output(blob)
         facts = parse_load_facts(blob)
-        if facts.get("fully_offloaded") is False:
+        if facts.get("fully_offloaded") is False and not writing_base:
             raise EngineUnsupported(
                 f"llama-perplexity offloaded only {facts['layers_offloaded']} layers"
             )

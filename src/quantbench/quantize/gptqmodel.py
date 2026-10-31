@@ -11,7 +11,12 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from quantbench.quantize.base import QuantizationError, QuantizeResult, finalize
+from quantbench.quantize.base import (
+    QuantizationError,
+    QuantizeResult,
+    calibration_documents,
+    finalize,
+)
 
 
 def _version() -> str | None:
@@ -24,36 +29,36 @@ def _version() -> str | None:
 
 
 def quantize_gptq(
-    model_id: str,
+    model_dir: Path,
     out_dir: Path,
-    calibration_dataset: str = "allenai/c4",
+    calibration_file: Path,
     n_samples: int = 512,
-    max_seq_len: int = 2048,
+    max_seq_len: int = 512,
     bits: int = 4,
     group_size: int = 128,
-    revision: str | None = None,
 ) -> QuantizeResult:
-    """Produce a GPTQ INT4 (W4A16) checkpoint.
+    """Produce a GPTQ INT4 (W4A16) checkpoint from the pinned local checkout.
 
-    The calibration set must be disjoint from the evaluation stream (§6.7); the dataset
-    identifier and sample count are recorded in the manifest so a reviewer can check.
+    Calibration is the same file and the same 512 documents x <= 512 tokens as AWQ and the
+    imatrix (c4-en-512seq), so the INT4 arms differ in algorithm, not in data (§6.7).
     """
     try:
-        from datasets import load_dataset
         from gptqmodel import GPTQModel, QuantizeConfig
+        from transformers import AutoTokenizer
     except ImportError as exc:
         raise QuantizationError(f"install requirements/vllm.txt for GPTQModel: {exc}") from exc
 
     t0 = time.perf_counter()
+    tokenizer = AutoTokenizer.from_pretrained(model_dir)
     calibration = [
-        row["text"]
-        for row in load_dataset(calibration_dataset, split=f"train[:{n_samples}]")
-        if row.get("text")
+        tokenizer(doc, truncation=True, max_length=max_seq_len)
+        for doc in calibration_documents(calibration_file, n_samples)
     ]
     config = QuantizeConfig(bits=bits, group_size=group_size, desc_act=True, sym=True)
-    model = GPTQModel.load(model_id, config, revision=revision)
+    model = GPTQModel.load(str(model_dir), config)
     model.quantize(calibration, batch_size=1)
     model.save(str(out_dir))
+    tokenizer.save_pretrained(out_dir)
 
     return finalize(
         QuantizeResult(
@@ -62,13 +67,15 @@ def quantize_gptq(
             producer_version=_version(),
             command=[
                 "GPTQModel.quantize",
-                model_id,
+                str(model_dir),
                 f"bits={bits}",
                 f"group_size={group_size}",
-                f"calib={calibration_dataset}[:{n_samples}]",
+                f"calib={calibration_file.name}",
+                f"n={n_samples}",
+                f"seq={max_seq_len}",
             ],
             duration_s=time.perf_counter() - t0,
-            calibration_dataset=f"{calibration_dataset}[:{n_samples}]@{max_seq_len}",
+            calibration_dataset=f"{calibration_file.name}[:{n_samples}]@{max_seq_len}",
             extra={"bits": bits, "group_size": group_size, "desc_act": True, "sym": True},
         )
     )

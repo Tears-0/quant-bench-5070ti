@@ -494,6 +494,12 @@ class Worker:
             )
         else:
             self.record.artifacts["llamacpp_kl_base"] = str(key.path)
+            placed = self.engine.describe().extra.get("perplexity_layers_offloaded")
+            if self.engine.describe().extra.get("perplexity_fully_offloaded") is False:
+                self.record.warnings.append(
+                    f"the F16 base ran with {placed} layers on the GPU (it exceeds VRAM); "
+                    "the base is a reference, so its duration and power are not comparable"
+                )
             logits_cache.write_reference_meta_at(
                 key.path.with_suffix(".json"),
                 {
@@ -598,10 +604,26 @@ class Worker:
             "(Windows 'CUDA - Sysmem Fallback Policy'). It did not fit in VRAM; on a driver "
             "without fallback this is an OOM, and any timings taken while spilled are invalid."
         )
+        if self._placed_on_host_deliberately():
+            # A reference build that was told to put layers on the host (an F16 base past
+            # 16 GB, a CPU-offloaded BF16 reference) has not "failed to fit": its host
+            # buffers are the placement. Its log-probs are unaffected; nothing is timed.
+            self.record.warnings.append(
+                f"{shared:.0f} MiB of shared GPU memory in use during a deliberately "
+                "host-placed reference build; not an OOM, and its duration is not comparable"
+            )
+            return
         if self.record.status is RunStatus.ok:
             self.record.status = RunStatus.oom
             self.record.error = message
         self.record.warnings.append(message)
+
+    def _placed_on_host_deliberately(self) -> bool:
+        if self.spec.engine.extra.get("cpu_offload"):
+            return True
+        if self.engine is None:
+            return False
+        return self.engine.describe().extra.get("perplexity_fully_offloaded") is False
 
     def _finalize_bpw(self) -> None:
         mem = self.record.memory

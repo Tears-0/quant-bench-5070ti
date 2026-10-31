@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -84,10 +85,19 @@ def sha256_file(path: Path, chunk: int = 1 << 20) -> str:
     return "sha256:" + digest.hexdigest()
 
 
-def run_command(cmd: list[str], timeout: int = 24 * 3600, cwd: Path | None = None) -> str:
-    """Run a producer tool, raising with its output attached on failure."""
+def run_command(
+    cmd: list[str],
+    timeout: int = 24 * 3600,
+    cwd: Path | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Run a producer tool, raising with its output attached on failure.
+
+    ``env`` entries are added to the inherited environment, not substituted for it.
+    """
     proc = subprocess.run(
         cmd,
+        env={**os.environ, **env} if env else None,
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -102,6 +112,20 @@ def run_command(cmd: list[str], timeout: int = 24 * 3600, cwd: Path | None = Non
             f"command failed (rc={proc.returncode}): {' '.join(cmd)}\n{blob[-4000:]}"
         )
     return blob
+
+
+def calibration_documents(path: Path, n_samples: int) -> list[str]:
+    """The first ``n_samples`` documents of a local calibration text file.
+
+    One document per blank-line-separated block: ``calib/c4-en-validation-00000.txt`` is
+    built that way from the C4 validation shard, so the imatrix, AWQ and GPTQ all calibrate
+    on one hashed file, offline. It must be disjoint from the evaluation corpus (§6.7);
+    the CLI refuses the evaluation file itself.
+    """
+    docs = [d for d in path.read_text(encoding="utf-8").split("\n\n") if d.strip()]
+    if len(docs) < n_samples:
+        raise QuantizationError(f"{path} has {len(docs)} documents; {n_samples} requested")
+    return docs[:n_samples]
 
 
 def finalize(result: QuantizeResult) -> QuantizeResult:

@@ -9,6 +9,7 @@ from the evaluation stream (§6.7); ``build_imatrix`` refuses to reuse the eval 
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -87,14 +88,18 @@ def build_imatrix(
     calibration_file: Path,
     out_path: Path,
     eval_corpus: Path | None = None,
-    n_gpu_layers: int = -1,
+    n_gpu_layers: str = "auto",
     chunks: int = 512,
+    ctx: int = 512,
 ) -> QuantizeResult:
     """Compute an importance matrix from calibration text.
 
     ``eval_corpus`` is passed so the function can *refuse* to calibrate on the evaluation
     corpus. Evaluating on the calibration distribution is the field's most common
     self-inflicted wound (§6.7).
+
+    ``n_gpu_layers`` defaults to ``auto`` with ``--fit`` on: from Tier B up the F16 source
+    exceeds 16 GB, and the importance statistics do not depend on where a layer ran.
     """
     if eval_corpus is not None and calibration_file.resolve() == eval_corpus.resolve():
         raise QuantizationError(
@@ -111,7 +116,9 @@ def build_imatrix(
         "-o",
         str(out_path),
         "-ngl",
-        str(n_gpu_layers),
+        n_gpu_layers,
+        "-c",
+        str(ctx),
         "--chunks",
         str(chunks),
     ]
@@ -152,6 +159,13 @@ def quantize(
     cmd += [str(f16_gguf), str(out_path), variant]
     if threads:
         cmd.append(str(threads))
+
+    if imatrix_path is not None and calibration_dataset is None:
+        # the quant inherits its calibration provenance from the imatrix it was built with
+        imatrix_manifest = imatrix_path.with_name(imatrix_path.name + ".manifest.json")
+        if imatrix_manifest.exists():
+            payload = json.loads(imatrix_manifest.read_text(encoding="utf-8"))
+            calibration_dataset = payload.get("calibration_dataset")
 
     t0 = time.perf_counter()
     log = run_command(cmd)

@@ -255,6 +255,172 @@ the harness fixes are covered by regression tests.
 
 ---
 
+## Engine-integration findings (M4, 2026-10-29)
+
+### ExLlamaV3 1.6.5: the cache must exist before `load()`, and must hold one prefill chunk
+
+* **Status:** crashed (adapter defect, fixed before any matrix run)
+* **Versions:** exllamav3 1.6.5 (cu128/torch 2.11 Windows wheel), torch 2.11.0+cu128, driver 617.14
+* **Command / spec:** `qwen3-4b__exl3-4-0__exllamav3__b1__ctx512__gen128__latency__attn-flash-attn`
+* **Error (1):** the first adapter built its cache after loading the weights:
+  ```
+  Construct the Cache BEFORE calling model.load()
+  ```
+* **Error (2):** with the cache moved first and sized to the workload (640 tokens -> 1,024
+  after page rounding):
+  ```
+  AssertionError: Cache too small for batch shape
+  ```
+  `Model.load(max_chunk_size=2048)` simulates a forward of shape `(1, max_chunk_size)` through
+  the cache while loading (`model_ls.py`), and `modules/attn.py` asserts
+  `bsz * cache_max_seq_len <= cache.max_num_tokens`.
+* **Resolution:** fixed. The chunk is capped at the cache size
+  (`max_chunk_size = min(2048, cache tokens)`, passed to both `load()` and `Generator`) rather
+  than inflating the cache to 2,048 tokens, which would overstate KV memory for short
+  workloads. The chunk size is recorded in `engine.extra.max_chunk_size`.
+
+### vLLM 0.32 dropped two flags the adapter relied on; one would have mislabelled every run
+
+* **Status:** none recorded. Caught by checking `vllm serve --help=all` and `vllm.envs`
+  against the adapter before the first server start, so there is no failing run record.
+* **Versions:** vLLM 0.32.0 (WSL2 Ubuntu 26.04), torch 2.13.0+cu130
+* **Findings:**
+  * `--disable-log-requests` no longer exists (request logging is off by default), so the
+    server would have refused to start.
+  * `VLLM_ATTENTION_BACKEND` is no longer read. Setting it would have left every run on
+    vLLM's automatic choice while the record claimed `flash_attn` / `flashinfer` / `triton`:
+    a silent mislabel of the whole attention-backend sweep. The backend is now passed as
+    `--attention-backend`, the backend vLLM *reports* in its log is recorded, and a mismatch
+    with the requested one fails the run.
+  * Forcing `--quantization awq_marlin` conflicts with llm-compressor's output, which is
+    `compressed-tensors`. The method is now read from the checkpoint's
+    `quantization_config`; the kernel vLLM selected is parsed from its log.
+* **Resolution:** fixed in `engines/vllm.py`. The log patterns are still to be confirmed
+  against a real server log.
+
+### GPTQModel cannot be installed in the WSL2 environment without a C compiler
+
+* **Status:** build_failed (producer install)
+* **Date:** 2026-10-29
+* **Versions:** gptqmodel 7.6.0 (resolved), Python 3.12.16, WSL2 Ubuntu 26.04, uv
+* **Command:** `uv pip install -c <current torch/vllm/transformers pins> "gptqmodel>=2.0.0"`
+* **Error:**
+  ```
+  building 'pcre_ext_c' extension
+  error: [Errno 2] No such file or directory: 'cc'
+  hint: `pypcre` (v0.6.4) was included because `gptqmodel` (v7.6.0) depends on `pypcre`
+  ```
+* **What we tried:** `--only-binary :all:` for every release line back to 4.1: GPTQModel
+  publishes no wheels on PyPI at any version, so every install builds from source.
+* **Resolution:** open; the owner chose to install `build-essential` (needs sudo) and keep
+  GPTQModel as the spec names it.
+* **Same root cause blocks AWQ (2026-10-31).** llm-compressor 0.15 finished the full Qwen3-4B
+  AWQ calibration (37/37 layers, 512 samples, 17 min) and then failed in its final
+  compression step, which JIT-builds a Triton kernel:
+  ```
+  Compressing model:   0%|          | 0/252
+  awq:INT4 failed: Failed to find C compiler. Please specify via CC environment
+  variable or set triton.knobs.build.impl.
+  ```
+  No artifact was written; the calibration has to be redone once a compiler is present.
+
+### WSL2's default memory limit (15 GiB) cannot hold Tier B/C BF16 for llm-compressor
+
+* **Status:** none recorded (found before running)
+* **Detail:** llm-compressor keeps the whole model off-GPU and onloads one decoder layer at
+  a time. Qwen3-8B BF16 is 16.4 GB and Qwen3-14B 29.5 GB, against 15 GiB RAM + 4 GiB swap
+  in WSL2 (half of the host's 31 GiB, the WSL default).
+* **Resolution:** the AWQ producer loads with a CPU budget and an accelerate disk
+  `offload_folder`; llm-compressor 0.15 converts that into its own CPU+disk offloading.
+  Placement changes speed only, not the arithmetic of the calibrated layer.
+* **Also fixed:** the producer called `load_dataset("allenai/c4", split="train[:512]")` with no
+  config, which either fails or streams the training split. It now reads the local
+  `calib/c4-en-validation-00000.txt`, the same file the imatrix uses (512 documents, <= 512
+  tokens each).
+
+### Harness defects found while preparing the imatrix ablation
+
+* `quantbench quantize` named the IQ4_XS output `*-iq4_xs-imat.gguf`, but
+  `configs/formats/gguf.yaml` expects `*-iq4_xs.gguf`, so the planner would never have found
+  it. Only the `Q4_K_M-imat` arm carries the suffix now.
+* `build_imatrix` passed `-ngl -1`, which b11706 does not document (it takes a number,
+  `auto` or `all`). It now passes `-ngl auto` with `--fit on`, because from Tier B up the F16
+  source exceeds 16 GB. The imatrix is a producer step, not a measurement.
+* The llama.cpp F16 KL base for Tiers B/C cannot be fully resident (8B F16 is 15.6 GB, 14B
+  is 28.2 GB). Base writes now allow `--fit` to place layers on the CPU, and the record
+  carries a warning with the placement. Scored candidates still must be fully offloaded.
+* `quantize` never passed the evaluation corpus to the calibration check, so the refusal
+  existed but could not fire. The CLI now refuses `--calibration` equal to the WikiText-2 file.
+
+### EXL3 conversion of Qwen3-14B filled the disk: converter work dirs were never removed
+
+* **Status:** build_failed (producer), resumed
+* **Date:** 2026-10-30
+* **Versions:** exllamav3 1.6.5, Windows 11, D: 932 GB
+* **Command:** `quantbench quantize --model qwen3-14b --formats exl3:4.0`
+* **Error:**
+  ```
+  File ".../exllamav3/loader/safetensors_alt.py", line 94, in _stream_write
+      written = f.write(mv)
+  OSError: [Errno 28] No space left on device
+  ```
+* **Cause:** the converter's `-w` work directory keeps resume checkpoints of about 1.4-2.7x
+  the source checkpoint (4B: 12-14 GB, 8B: 20-21 GB, 14B: 32 GB when it failed), and the
+  producer left all six finished ones in place: 93 GB.
+* **Resolution:** the finished work dirs (and the two lm-eval-only dequantized FP16
+  checkpoints, whose benchmark was complete) were deleted. The 14B work dir was kept and the
+  conversion resumed with `--resume`. `quantize/exl3.py` now deletes its work dir once the
+  artifact's manifest is written.
+
+### EXL3 conversion of Qwen3-14B: CUDA OOM on the `lm_head` scale refit (fragmentation)
+
+* **Status:** build_failed (producer), resumed and completed
+* **Date:** 2026-10-31
+* **Versions:** exllamav3 1.6.5, torch 2.11.0+cu128, Windows 11, driver 617.14
+* **Command:** `quantbench quantize --model qwen3-14b --formats exl3:4.0` (resumed)
+* **Error:**
+  ```
+  quant\exl3_lib\quantize.py", line 1638, in refit_scales
+  torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.90 GiB. GPU 0 has a total
+  capacity of 15.89 GiB of which 1.61 GiB is free. Of the allocated memory 6.98 GiB is
+  allocated by PyTorch, and 5.45 GiB is reserved by PyTorch but unallocated.
+  ```
+  The last module: Qwen3-14B's untied 151,936 x 5,120 output head, quantized at the
+  converter's default 6 head bits. A real CUDA OOM rather than a silent spill, which is
+  consistent with the host's sysmem-fallback policy now being off.
+* **What we tried:** `expandable_segments` (the allocator's own suggestion) is not available
+  on Windows. `--out_scales` would change the quantization method for 14B only.
+* **Resolution:** `PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:512,garbage_collection_threshold:0.8`
+  for every EXL3 conversion (allocator behaviour only; recorded in each manifest). The
+  resumed job redid the head from the last checkpoint and finished.
+
+### Harness defect: llama-perplexity's load facts were never parsed (the full-offload check was inert)
+
+* **Found:** 2026-10-31, while building the Tier B/C F16 KL bases
+* **Detail:** `load_tensors: offloaded N/M layers to GPU` and the buffer sizes are printed only
+  at `-lv 4`. The server adapter passed it; the `llama-perplexity` command did not. So
+  `fully_offloaded` was never set for scored GGUF runs, and the check that rejects a
+  partially CPU-resident candidate could not fire. No Tier A run was affected: every Tier A
+  GGUF fits in VRAM. The Tier B/C F16 bases then mis-recorded their deliberate partial
+  placement as `status: oom` through the spill detector.
+* **Resolution:** `-lv 4` added to the perplexity command. A reference build that was
+  deliberately placed partly on the host (F16 base past 16 GB, CPU-offloaded BF16
+  reference) now records its shared-memory use as a warning, not an OOM. Both bases were
+  rebuilt and record `ok` with their placement: 8B 34/37 layers on the GPU, 14B 20/41. The
+  PPLs reproduced exactly (7.937, 6.9973).
+* **Also fixed:** `reference build --force` re-tokenized the evaluation stream, which needs
+  `transformers` (absent from the llama.cpp env). The stream is content-hashed and shared,
+  so it is now rebuilt only with `--rebuild-stream`.
+
+### ExLlamaV3's bundled calibration contains Wikipedia text
+
+* Not a failure; recorded because it was *checked*. 43% of the converter's calibration rows
+  are `wiki.utf8`. Overlap with the WikiText-2 test split: 0 of the test split's 12-word
+  shingles occur in the calibration set (positive control: the test split against itself,
+  100%). Accepted and documented in `quantize/exl3.py`.
+
+---
+
 ## Runtime failures
 
 _The M1 `smoke` latency runs (2 configurations) completed with `status: ok`. No runtime

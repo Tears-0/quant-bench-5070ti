@@ -1,39 +1,46 @@
-"""EXL3 production via ExLlamaV3's ``convert.py``.
+"""EXL3 production via ExLlamaV3's converter (``exllamav3.conversion.convert_model``).
 
 EXL3's continuous bits-per-weight knob is what makes a smooth quality-vs-bpw curve
 possible, so this is the format that most directly tests "how much quality does a bit buy"
 (§4.2, figure 2). Conversions at {3.0, 4.0, 5.0, 6.0} bpw come from the *same* source
 checkpoint with the same calibration settings, so bpw is the only variable.
+
+The converter ships inside the prebuilt wheel (no source checkout needed) and is run as a
+module in the engine environment (``requirements/exl3.txt``).
+
+Calibration (§6.7): the converter's bundled mix (c4, code, multilingual, technical, wiki,
+tiny; 250 rows x 2048 tokens by default) gives 43% of its rows to Wikipedia text. That mix
+was checked against the WikiText-2 test split before use: 0 of 7,024 long lines and 0 of
+307,022 twelve-word shingles of ``wiki.utf8`` occur in the evaluation corpus (the same check
+on the corpus against itself matches 100%), and likewise for the other bundled files. The
+record names the mix and the check.
 """
 
 from __future__ import annotations
 
-import os
+import shutil
 import sys
 import time
 from pathlib import Path
 
-from quantbench.quantize.base import QuantizationError, QuantizeResult, finalize, run_command
+from quantbench.quantize.base import QuantizeResult, finalize, run_command
+
+CALIBRATION = (
+    "exllamav3 bundled mix (c4/code/multilingual/technical/wiki/tiny, 250x2048); "
+    "verified disjoint from WikiText-2 test (0 shared 12-word shingles)"
+)
 
 
-def _convert_script() -> Path:
-    repo = Path(os.environ.get("EXLLAMAV3_REPO", ""))
-    script = repo / "convert.py"
-    if not script.exists():
-        raise QuantizationError(
-            f"convert.py not found at {script}; set EXLLAMAV3_REPO to an exllamav3 checkout "
-            "(see docs/install/exllamav3.md)"
-        )
-    return script
+ALLOC_CONF = "max_split_size_mb:512,garbage_collection_threshold:0.8"
 
 
 def _version() -> str | None:
     try:
-        import exllamav3
+        from exllamav3.version import __version__
 
-        return getattr(exllamav3, "__version__", None)
+        return str(__version__)
     except ImportError:
-        return os.environ.get("EXLLAMAV3_VERSION")
+        return None
 
 
 def convert(
@@ -46,32 +53,48 @@ def convert(
 ) -> QuantizeResult:
     """Convert an HF checkpoint to EXL3 at the requested bits-per-weight."""
     out_dir.mkdir(parents=True, exist_ok=True)
+    work = work_dir or out_dir.with_name(out_dir.name + "-work")
+    work.mkdir(parents=True, exist_ok=True)
     cmd = [
         sys.executable,
-        str(_convert_script()),
+        "-m",
+        "exllamav3.conversion.convert_model",
         "-i",
         str(model_dir),
         "-o",
         str(out_dir),
+        "-w",
+        str(work),
         "-b",
         str(bpw),
     ]
     if head_bpw is not None:
         cmd += ["-hb", str(head_bpw)]
-    if work_dir is not None:
-        cmd += ["-w", str(work_dir)]
+    if (work / "args.json").exists():
+        cmd.append("--resume")  # the converter checkpoints; an interrupted job resumes
 
     t0 = time.perf_counter()
-    log = run_command(cmd)
-    return finalize(
+    # Windows PyTorch has no expandable segments; capping block splits keeps the 2.9 GiB
+    # lm_head refit of 14B from failing on a fragmented cache. Allocation only, not math.
+    log = run_command(cmd, timeout=12 * 3600, env={"PYTORCH_CUDA_ALLOC_CONF": ALLOC_CONF})
+    result = finalize(
         QuantizeResult(
             artifact_path=out_dir,
-            producer="exllamav3/convert.py",
+            producer="exllamav3.conversion.convert_model",
             producer_version=_version(),
             command=cmd,
             duration_s=time.perf_counter() - t0,
-            calibration_dataset=calibration_dataset or "exllamav3 built-in calibration",
+            calibration_dataset=calibration_dataset or CALIBRATION,
             log_tail=log[-4000:],
-            extra={"bpw": bpw, "head_bpw": head_bpw},
+            extra={
+                "bpw": bpw,
+                "head_bpw": head_bpw,
+                "work_dir": str(work),
+                "pytorch_cuda_alloc_conf": ALLOC_CONF,
+            },
         )
     )
+    # The work dir holds resume checkpoints (~3x the source checkpoint: 32 GB for 14B).
+    # Once the artifact and its manifest exist it is dead weight on a full disk.
+    shutil.rmtree(work, ignore_errors=True)
+    return result

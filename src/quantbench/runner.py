@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import re
 import shutil
 import subprocess
 import sys
@@ -172,6 +174,16 @@ class Runner:
                 self.set_clock_lock(False, None)
         return result
 
+    def python_for(self, engine: str) -> str:
+        """The interpreter whose environment carries ``engine``.
+
+        Engine dependency sets are separate venvs (open question Q8), so one plan can need
+        several: ``QUANTBENCH_PYTHON_EXLLAMAV3=.venv-exl3/Scripts/python.exe`` routes that
+        engine's workers there; anything unset uses the runner's own interpreter.
+        """
+        key = "QUANTBENCH_PYTHON_" + re.sub(r"[^A-Z0-9]", "_", engine.upper())
+        return os.environ.get(key) or self.options.python
+
     def execute(self, spec: RunSpec) -> RunRecord:
         """Spawn one worker and classify its outcome."""
         with tempfile.TemporaryDirectory(prefix="quantbench-") as tmp:
@@ -180,7 +192,7 @@ class Runner:
             out_path = tmp_path / "record.json"
             spec_path.write_text(spec.model_dump_json(indent=2), encoding="utf-8")
             cmd = [
-                self.options.python,
+                self.python_for(spec.engine.name),
                 "-m",
                 "quantbench.worker",
                 "--spec",

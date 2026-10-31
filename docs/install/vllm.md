@@ -7,7 +7,21 @@ to run on `sm_120` within reasonable effort, the failure is written up in
 Transformers + `GPTQModel` kernels, and ExLlamaV3 carries the second high-performance
 engine.
 
-## Environment
+## Environment (as installed, 2026-10-29)
+
+There is no native Windows vLLM, so it runs in WSL2 (Ubuntu 26.04), in `~/qb/.venv-vllm`,
+with the repo installed editable from `/mnt/d/...`. Models are read from `/mnt/d`.
+
+| Component | Version |
+|---|---|
+| vllm | 0.32.0 (PyPI wheel; `sm_120` present) |
+| torch | 2.13.0+cu130 |
+| llmcompressor | 0.15.0 (compressed-tensors 0.20.1) |
+| flashinfer-python | 0.7.0.post1 |
+| gptqmodel | **not installed**: PyPI has source only; building needs a C compiler in the distro |
+
+WSL2's default memory limit is half the host's RAM (15 GiB here). That is why the AWQ
+producer offloads to disk for Tiers B/C (see failures).
 
 vLLM gets its own virtual environment. Its torch pin conflicts with the ExLlamaV3 and HF
 sets, which is why the engine dependency sets are separate files rather than extras of one
@@ -56,15 +70,18 @@ in the same PR. §11.2 requires the install to be a versioned artifact, not folk
 FlashAttention builds for `sm_120` may be unavailable or broken depending on version;
 community reports indicate AWQ works through `awq_marlin` on `sm_120`, sometimes only with
 the Triton attention backend. The harness therefore treats the backend as a swept,
-recorded variable via `VLLM_ATTENTION_BACKEND`:
+recorded variable, passed as `--attention-backend` (vLLM 0.32 no longer reads the
+`VLLM_ATTENTION_BACKEND` environment variable; see failures):
 
-| Config value | Env value |
+| Config value | `--attention-backend` |
 |---|---|
 | `flash_attn` | `FLASH_ATTN` |
 | `flashinfer` | `FLASHINFER` |
 | `triton` / `triton_attn` | `TRITON_ATTN` |
-| `xformers` | `XFORMERS` |
-| `auto` | unset (vLLM chooses; whatever it chose is still recorded) |
+| `auto` | not passed (vLLM chooses) |
+
+The record carries both the requested backend and the one vLLM reports in its log, and a
+run whose reported backend differs from the requested one fails instead of being mislabelled.
 
 `configs/profiles/core.yaml` sweeps three backends on one Tier B AWQ configuration. If one
 of them fails to start, that is a data point, not a broken run: the record carries

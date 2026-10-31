@@ -59,7 +59,31 @@ def load_records(
             problems.append(f"{path.name}: synthetic record excluded")
             continue
         records.append(record)
-    return records, problems
+    return _latest_per_run_id(records, problems), problems
+
+
+def _latest_per_run_id(records: list[RunRecord], problems: list[str]) -> list[RunRecord]:
+    """One record per run_id: the most recent measurement wins.
+
+    A re-run never overwrites its predecessor on disk (``Runner.write_record`` adds a hash
+    suffix), so the audit trail survives; analysis must not count both. The superseded
+    records are named in ``problems`` rather than dropped silently.
+    """
+    latest: dict[str, RunRecord] = {}
+    for record in records:
+        run_id = record.spec.run_id
+        held = latest.get(run_id)
+        if held is None or (record.environment.timestamp_utc or "") > (
+            held.environment.timestamp_utc or ""
+        ):
+            if held is not None:
+                problems.append(
+                    f"{run_id}: superseded record from {held.environment.timestamp_utc}"
+                )
+            latest[run_id] = record
+        else:
+            problems.append(f"{run_id}: superseded record from {record.environment.timestamp_utc}")
+    return list(latest.values())
 
 
 def record_to_row(record: RunRecord) -> dict[str, Any]:

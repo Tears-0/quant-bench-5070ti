@@ -1,13 +1,17 @@
-﻿# ExLlamaV3 engine + EXL3 producer (docs/install/exllamav3.md).
+# ExLlamaV3 engine + EXL3 producer (docs/install/exllamav3.md).
 #
 #   uv venv .venv-exl3 --python 3.12
 #   uv pip install -r requirements/exl3.txt --python .venv-exl3
 #
-# EXL3 conversion uses convert.py from an exllamav3 checkout; set EXLLAMAV3_REPO to it.
+# The wheel must match torch and CUDA exactly; it is the official prebuilt Windows wheel
+# from github.com/turboderp-org/exllamav3 (the PyPI sdist needs VS Build Tools to compile).
+# ExLlamaV3 >= 1.6 implements attention/cache kernels in Triton, so on Windows it
+# requires triton-windows (declared by exllamav3 itself; pinned here for reproducibility).
 --extra-index-url https://download.pytorch.org/whl/cu128
 
 -e .
-torch>=2.7.0
-exllamav3>=0.0.4
+torch==2.11.0+cu128
+exllamav3 @ https://github.com/turboderp-org/exllamav3/releases/download/v1.6.5/exllamav3-1.6.5+cu128.torch2.11.0-cp312-cp312-win_amd64.whl ; sys_platform == "win32"
+triton-windows ; sys_platform == "win32"
 transformers>=4.51.0
 huggingface_hub>=0.30.0
