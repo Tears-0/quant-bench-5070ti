@@ -140,7 +140,11 @@ def quality_vs_latency(
     if latency.empty or quality.empty:
         return pd.DataFrame()
 
+    # the KV dtype is part of the key: a q4_0-KV quality run must not lend its KL to an f16
+    # latency row (or the reverse)
     quality_keys = ["model", "format_variant"]
+    if "kv_cache_dtype" in latency.columns and "kv_cache_dtype" in quality.columns:
+        quality_keys.append("kv_cache_dtype")
     quality_cols = [
         c
         for c in (
@@ -186,13 +190,40 @@ def quality_vs_latency(
     return merged
 
 
+#: KV-cache dtypes that mean "unquantized" in each engine's vocabulary
+DEFAULT_KV_DTYPES = ("f16", "fp16", "bf16", "auto")
+
+
+def canonical_b1(joined: pd.DataFrame) -> pd.DataFrame:
+    """The like-for-like slice of a batch-1 quality/latency join, per model.
+
+    Default KV cache only (the KV ablation is its own comparison), and one prompt length per
+    model: the one most configurations were timed at, shortest on a tie. Mixing lengths
+    would rank prefill cost, not the format.
+    """
+    if joined.empty:
+        return joined
+    if "kv_cache_dtype" in joined.columns:
+        joined = joined[joined["kv_cache_dtype"].isin(DEFAULT_KV_DTYPES)]
+    if "prompt_tokens" not in joined.columns or joined["prompt_tokens"].isna().all():
+        return joined
+    parts = []
+    for _model, group in joined.groupby("model", sort=True):
+        coverage = group.groupby("prompt_tokens")["format_variant"].nunique()
+        prompt = min(coverage[coverage == coverage.max()].index)
+        parts.append(group[group["prompt_tokens"] == prompt])
+    return pd.concat(parts) if parts else joined.iloc[0:0]
+
+
 def recommendation_table(
     frame: pd.DataFrame, kl_budgets: tuple[float, ...] = (0.01, 0.05, 0.1)
 ) -> pd.DataFrame:
     """ "If you want X on 16 GB, use Y" (§9.3).
 
-    For each quality budget, the fastest configuration whose KL divergence is within
-    budget and whose peak VRAM fits. Empty input yields an empty table — never a guess.
+    For each model and quality budget, the fastest configuration whose KL divergence is
+    within budget and whose peak VRAM fits. Ranking is within a model: a 4B quant is not an
+    alternative to a 14B one, and pooling them would recommend whichever model is smallest.
+    Empty input yields an empty table — never a guess.
     """
     joined = quality_vs_latency(frame)
     if joined.empty:
@@ -200,25 +231,46 @@ def recommendation_table(
             columns=["kl_budget", "recommendation", "decode_tok_s_p50", "vram_peak_nvsmi_mb"]
         )
     rows: list[dict[str, Any]] = []
-    for budget in kl_budgets:
-        eligible = joined[joined["kl_mean"] <= budget].dropna(subset=["decode_tok_s_p50"])
-        if eligible.empty:
-            rows.append({"kl_budget": budget, "recommendation": None})
-            continue
-        ranked = rank_with_ties(
-            eligible, "decode_tok_s_p50", "decode_tok_s_iqr", higher_is_better=True
+    for model, group in canonical_b1(joined).groupby("model", sort=True):
+        prompt = (
+            int(group["prompt_tokens"].iloc[0])
+            if "prompt_tokens" in group.columns and group["prompt_tokens"].notna().any()
+            else None
         )
-        winners = ranked[ranked["tied_with_leader"]]
-        rows.append(
-            {
-                "kl_budget": budget,
-                "recommendation": " / ".join(
-                    f"{r.format_variant} ({r.engine})" for r in winners.itertuples()
-                ),
-                "decode_tok_s_p50": _safe(ranked.iloc[0]["decode_tok_s_p50"]),
-                "vram_peak_nvsmi_mb": _safe(ranked.iloc[0].get("vram_peak_nvsmi_mb")),
-                "vram_peak_attributed_mb": _safe(ranked.iloc[0].get("vram_peak_attributed_mb")),
-                "n_tied": len(winners),
-            }
-        )
+        for budget in kl_budgets:
+            eligible = group[group["kl_mean"] <= budget].dropna(subset=["decode_tok_s_p50"])
+            if eligible.empty:
+                rows.append(
+                    {
+                        "model": model,
+                        "prompt_tokens": prompt,
+                        "kl_budget": budget,
+                        "recommendation": None,
+                    }
+                )
+                continue
+            ranked = rank_with_ties(
+                eligible, "decode_tok_s_p50", "decode_tok_s_iqr", higher_is_better=True
+            )
+            winners = ranked[ranked["tied_with_leader"]]
+            leader = ranked.iloc[0]
+            rows.append(
+                {
+                    "model": model,
+                    "prompt_tokens": prompt,
+                    "kl_budget": budget,
+                    # dict.fromkeys: an attention-backend sweep repeats the same format/engine
+                    "recommendation": " / ".join(
+                        dict.fromkeys(
+                            f"{r.format_variant} ({r.engine})" for r in winners.itertuples()
+                        )
+                    ),
+                    "kl_mean": _safe(leader.get("kl_mean")),
+                    "kl_estimator": leader.get("kl_estimator"),
+                    "decode_tok_s_p50": _safe(leader["decode_tok_s_p50"]),
+                    "vram_peak_nvsmi_mb": _safe(leader.get("vram_peak_nvsmi_mb")),
+                    "vram_peak_attributed_mb": _safe(leader.get("vram_peak_attributed_mb")),
+                    "n_tied": len(winners),
+                }
+            )
     return pd.DataFrame(rows)

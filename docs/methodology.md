@@ -5,8 +5,10 @@ code docstrings that compute it. Where a definition is ambiguous in the wild, th
 this repo makes is stated explicitly, because ambiguous metric definitions are the single
 most common reason benchmark repos get dismissed.
 
-Snapshot date: M1 `smoke` latency runs on 2026-10-17 (driver 617.14, llama.cpp b11706,
-native Windows 11), and M2 quality runs the same day: Tier A Q8_0 and Q4_K_M against both references.
+Snapshot: the `core` profile. Native block on Windows 11 (llama.cpp b11706, ExLlamaV3,
+Transformers), 2026-10-31; vLLM 0.32.0 block in WSL2, 2026-11-01. Driver 617.14 throughout.
+The M1/M2 `smoke` runs of 2026-10-17 are where most of the instrument checks below were
+first made.
 
 ---
 
@@ -211,6 +213,15 @@ Per-process VRAM accounting is unavailable under WSL2; there the sampler falls b
 device-wide usage, which includes anything else on the card. Records made that way are
 identifiable by `is_wsl: true`.
 
+**vLLM is a special case.** It reserves `--gpu-memory-utilization` of the card (0.92 here)
+at startup and sizes a paged KV pool to fill it. Its peak VRAM is therefore the reservation,
+whatever the request. `vram_weights_mb` and `vram_kv_mb` come from vLLM's own log ("Model
+loading took X GiB", "Available KV cache memory: X GiB"), and `vram_kv_mb` is the *pool*, not
+what the workload used. The log also gives how many max-length requests that pool holds
+at once (`engine_metadata.extra.kv_max_concurrency`). When that is below the batch size,
+vLLM queues the excess instead of failing, and the record carries a warning, because the
+batch did not run fully concurrent.
+
 ---
 
 ## 4. Power and efficiency
@@ -273,6 +284,26 @@ indistinguishable rather than ranked** — the recommendation table renders ever
 configuration rather than picking a winner
 ([`analysis/stats.py`](../src/quantbench/analysis/stats.py)).
 
+Within-run IQRs understate the uncertainty across sessions (§6.7), so prose comparisons
+apply a second rule: **a speed difference below ~8% between configurations measured in
+different sessions is a tie**, whatever the IQRs say. This matters most for vLLM, which
+ran as its own block (open question Q17).
+
+### Like-for-like slices
+
+Generated tables and figures compare only like with like:
+
+* **Within a model.** Rankings and Pareto frontiers are per model. Pooled across sizes they
+  would only say that a 4B model is faster than a 14B one.
+* **One prompt length per model** for batch-1 comparisons: the one most configurations were
+  timed at (shortest on a tie). For the core profile that is 512 tokens for 4B and 8B, and
+  2,048 for 14B.
+* **Default KV cache and attention backend.** The KV-dtype and attention-backend sweeps are
+  ablations reported on their own. A quality record joins only the latency rows with its
+  own KV dtype.
+* **One KL estimator per comparison.** llama.cpp quants carry llama-perplexity KL; every
+  other format carries top-k reference KL (see "Two KL estimators").
+
 ---
 
 ## 6. Threats to validity
@@ -329,6 +360,13 @@ those versions.
 If the measurement host is WSL2, batch-1 latency is noisier than native Linux and
 per-process VRAM accounting is unavailable. `is_wsl` is recorded per run and surfaces in
 the README's environment table.
+
+In the core profile only vLLM ran there, as a separate block after the native runs (open
+question Q17). Its numbers therefore carry an OS effect and a session effect that nothing
+in the data separates from the engine. Two further environment limits shaped what vLLM
+could run (docs/failures.md). The distro has no CUDA toolkit, so FlashInfer's JIT kernels
+are unavailable: the FlashInfer sampler is disabled (immaterial at temperature 0), and the
+FLASHINFER attention backend and the FP8 KV cache, which forces it, could not start.
 
 ### 6.7 A shared desktop GPU: within-run IQR understates between-session variation
 

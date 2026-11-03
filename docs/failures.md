@@ -312,8 +312,10 @@ the harness fixes are covered by regression tests.
   ```
 * **What we tried:** `--only-binary :all:` for every release line back to 4.1: GPTQModel
   publishes no wheels on PyPI at any version, so every install builds from source.
-* **Resolution:** open; the owner chose to install `build-essential` (needs sudo) and keep
-  GPTQModel as the spec names it.
+* **Resolution (2026-11-01):** the owner installed `build-essential` (gcc 15.2). GPTQModel
+  7.6.0 then built and imported against torch 2.13.0+cu130. It was installed in its own
+  venv: in the vLLM venv it would have downgraded numpy and added `torchao`, which vLLM
+  imports when it is present (see `docs/install/vllm.md`).
 * **Same root cause blocks AWQ (2026-10-31).** llm-compressor 0.15 finished the full Qwen3-4B
   AWQ calibration (37/37 layers, 512 samples, 17 min) and then failed in its final
   compression step, which JIT-builds a Triton kernel:
@@ -323,6 +325,75 @@ the harness fixes are covered by regression tests.
   variable or set triton.knobs.build.impl.
   ```
   No artifact was written; the calibration has to be redone once a compiler is present.
+
+### GPTQModel 7.6 rejects a tokenizer's `BatchEncoding` as calibration input
+
+* **Date:** 2026-11-01, first GPTQ attempt after the install
+* **Error:**
+  ```
+  gptq:INT4 failed: Quantize: unsupported calibration example type
+  <class 'transformers.tokenization_utils_base.BatchEncoding'> at index 0.
+  ```
+* **Resolution:** the wrapper passes plain `{"input_ids", "attention_mask"}` dicts. Same 512
+  documents, same truncation. It failed before any calibration, so no artifact was written.
+
+### vLLM 0.32 refuses GPTQ checkpoints with `desc_act=True`
+
+* **Status:** engine_unsupported (artifact/engine mismatch), then re-produced
+* **Date:** 2026-11-01, first GPTQ runs on vLLM
+* **Error:** (server exits in ~7 s, before loading weights)
+  ```
+  pydantic_core._pydantic_core.ValidationError: 1 validation error for VllmConfig
+    Value error, GPTQ group activation ordering (desc_act=True) is no longer supported.
+    Use a checkpoint with static activation ordering or desc_act=False.
+  ```
+* **Detail:** the wrapper produced `desc_act=True` (dynamic act-order: a `g_idx`
+  permutation applied at run time), the classic GPTQ accuracy setting. vLLM 0.32 has removed
+  that kernel path. A GPTQ checkpoint downloaded from a publisher with act-order on would
+  hit the same wall.
+* **Resolution:** GPTQ was re-produced with `desc_act=False`. GPTQModel 7.6 then applies
+  `act_group_aware` ordering, which is static (decided at quantization time, no runtime
+  permutation) and is the form vLLM accepts. Calibration is unchanged (same 512 documents
+  × ≤512 tokens). Every record made with the `desc_act=True` checkpoints, including the
+  failed runs, is in `results/superseded/2026-11-01-gptq-desc-act/`, with the two old
+  manifests. The new checkpoints (4B: 24 min to produce, sha256 `dd39495c…`; 8B: 34 min,
+  `b35dcb1d…`) loaded in vLLM with `MarlinLinearKernel` and FLASH_ATTN, and all 17 GPTQ
+  latency runs recorded `ok`.
+
+### GPTQ quality: Transformers 5.19 loads GPTQ only through optimum
+
+* **Status:** crashed, 2 runs; harness fixed and rerun
+* **Date:** 2026-11-02
+* **Versions:** transformers 5.19.0, gptqmodel 7.6.0, torch 2.13.0 (`~/qb/.venv-gptq`)
+* **Error:**
+  ```
+  ImportError: Loading a GPTQ quantized model requires optimum (`pip install optimum`)
+  ```
+* **Cause:** GPTQ quality is scored by Transformers (vLLM cannot return log-probs on the
+  reference's top-k support). Transformers' GPTQ loader still goes through optimum, which is
+  not a §11.1 dependency and was not installed.
+* **Second failure:** loading with `GPTQModel.load()` (the library that wrote the
+  checkpoints) and its default `BACKEND.AUTO` picked GPTQModel's Marlin kernel. That kernel
+  JIT-builds a torch extension and needs ninja and `nvcc`, the same toolkit gap as FlashInfer:
+  ```
+  ModuleNotFoundError: Marlin torch.ops kernels are not properly installed. Error: Marlin
+  bf16: failed to build torch.ops JIT extension: Ninja is required to load C++ extensions
+  ```
+* **Resolution:** the Transformers engine loads GPTQ with `GPTQModel.load(...,
+  backend=BACKEND.GPTQ_TORCH)`: a pure-PyTorch dequantize-and-matmul kernel with no build
+  step, returning the same HF model class. This is a quality measurement only, and the
+  kernel's speed is irrelevant to it. The kernel is recorded in
+  `engine_metadata.extra.gptq_kernel`. All four crashed records are in
+  `results/superseded/2026-11-02-gptq-quality-optimum/`.
+
+### llm-compressor's `W4A16` preset is *symmetric* INT4
+
+* Not a failure; recorded because it shapes the AWQ-vs-GPTQ comparison. The produced
+  checkpoints carry `compressed-tensors` `pack-quantized`, int4, group 128,
+  `symmetric: true`, with `lm_head` excluded. Classic AutoAWQ checkpoints are asymmetric
+  (zero-point). The GPTQ arm is also symmetric (`sym=True`), so the two INT4 arms differ in
+  algorithm, not in the integer grid. Producer durations: 4B 19 min, 8B 75 min, 14B 110 min
+  (CPU + disk offload in WSL2's 15 GiB).
 
 ### WSL2's default memory limit (15 GiB) cannot hold Tier B/C BF16 for llm-compressor
 
@@ -431,6 +502,145 @@ the harness fixes are covered by regression tests.
   repeated and now records `oom`. The same shape fails identically in llama.cpp: 16 × 8,448
   tokens × 144 KiB/token = a 19,008 MiB KV cache on a 16,303 MiB card.
 
+### Harness defects found before the vLLM block
+
+* **Found:** 2026-11-01, reviewing the vLLM adapter before its first measured run
+* **Quality routing was planned but not implemented.** The planner wrote
+  `scoring_routes` (`awq:INT4@vllm → transformers`, `gptq:INT4@vllm → transformers`), but
+  the worker never read them. vLLM's `score()` refuses by design: it cannot return log-probs
+  on the reference's top-k support. So the 4 vLLM quality runs would have been recorded as
+  `engine_unsupported`, a harness gap posing as an engine finding. **Fix:** when the serving
+  engine cannot score, the worker loads the format's `scoring_engine` on the same checkpoint.
+  The record keeps the run's own spec and adds a warning; `scored_by_engine` names the
+  scorer.
+* **The vLLM version was never recorded.** The adapter POSTed to `/version`, which is
+  GET-only, so `engine_metadata.version` was always null. **Fix:** it is read from the
+  installed distribution (the worker runs under the vLLM env's interpreter).
+* **Resuming across environments would redo finished runs.** Resume matches on (spec hash,
+  environment hash), and WSL2's environment differs from Windows'. Running `core.json` in
+  WSL would therefore repeat the 140 native runs. **Fix:** the vLLM runs use
+  `results/plans/core-vllm*.json`, which hold only the vLLM entries.
+
+### vLLM 0.32 died at warmup: FlashInfer's sampler JIT-compiles with `nvcc`
+
+* **Date:** 2026-11-01, first vLLM probe (Qwen3-4B AWQ, b1, 512 tokens)
+* **Detail:** the model loaded (Marlin INT4 kernel, FLASH_ATTN backend, 2.5 GiB). Then the
+  sampler warmup called FlashInfer's `top_k_top_p_sampling_from_logits`, which builds its
+  kernel at first use:
+  ```
+  RuntimeError: Could not find nvcc and default cuda_home='/usr/local/cuda' doesn't exist
+  RuntimeError: Engine core initialization failed.
+  ```
+  vLLM had already warned that `flashinfer-cubin` (FlashInfer's prebuilt kernels) is not
+  installed. The WSL2 distro has no CUDA toolkit.
+* **Resolution:** the adapter sets `VLLM_USE_FLASHINFER_SAMPLER=0`, so vLLM uses its PyTorch
+  sampler. Every workload here is greedy (temperature 0), where the sampler is an argmax
+  either way. Each record carries `engine_metadata.extra.flashinfer_sampler: false`. The
+  failed probe record is in `results/superseded/2026-11-01-vllm-flashinfer-sampler/`.
+* **Consequence for the attention sweep:** the FLASHINFER *attention* backend needs the same
+  JIT build or `flashinfer-cubin`. Its one sweep run is expected to fail for the same
+  environmental reason, and it is recorded as such. It is not evidence about FlashInfer on
+  `sm_120`. Installing `flashinfer-cubin` (`vllm download-kernels`) would add a dependency
+  and was not done.
+
+### vLLM memory columns come from vLLM's log, not a device delta
+
+* vLLM reserves `--gpu-memory-utilization` of the card (0.92 by default here) at startup.
+  The first probe therefore recorded `vram_weights_mb = 14,543`, which is weights plus the
+  whole KV pool. The adapter now parses "Model loading took X GiB" (weights) and "Available
+  KV cache memory: X GiB" (the reserved pool, not what the workload used). Peak VRAM for a
+  vLLM run is near the reservation by construction. It says nothing about how much the
+  configuration needs. Under WSL2, accounting is device-wide (the ~0.8 GB held by Windows
+  before load is subtracted), and the WDDM shared-memory spill counters are not reachable.
+  Spill detection is therefore unavailable there; OOMs surface as CUDA errors under the
+  owner's "Prefer No Sysmem Fallback" setting.
+
+### Harness defect: llama.cpp quality runs ignored the KV-cache dtype
+
+* **Found:** 2026-11-01, while assembling H4. The Qwen3-8B Q4_K_M quality records at
+  `q8_0` and `q4_0` KV reported a KL of 0.041231 and top-1 of 91.745%, identical to every
+  printed digit of the `f16` record.
+* **Cause:** `llama-server` (latency) received `-ctk/-ctv`, but the `llama-perplexity`
+  command built by `score()` did not. All three quality runs therefore measured the f16
+  cache, and two of them were labelled otherwise. The latency side was right: the KV
+  buffers in those records shrink as expected (324 → 172 → 91 MiB at 2,048 tokens).
+* **Fix:** `score()` passes the candidate's KV dtype to `llama-perplexity`. The F16 KL base
+  keeps the default cache. The two mislabelled records are in
+  `results/superseded/2026-11-01-kv-quality-f16/`, and the reruns are the records of truth.
+  The 8B Q4_K_M GGUF had been deleted to free disk space, so it was rebuilt from the same
+  checkpoint with the same `llama-quantize` (b11706). The rebuild is byte-identical to the
+  original: the F16 GGUF and the Q4_K_M both reproduce their manifests' sha256
+  (`498e3b45…` and `3338ce30…`).
+
+### vLLM's FP8 KV cache forces FlashInfer attention, which needs `nvcc` here
+
+* **Status:** `engine_unsupported` (environmental), 4 runs
+* **Date:** 2026-11-01, core vLLM block
+* **Runs:** Qwen3-8B AWQ with `kv_cache_dtype: fp8` at b1 × 2,048, b1 × 8,192,
+  b16 × 2,048 and b16 × 8,192
+* **Detail:** with an FP8 KV cache, vLLM 0.32 narrows the attention candidates to
+  `['FLASHINFER', 'TRITON_ATTN']` and picks FlashInfer. Its prefill module is JIT-built
+  during CUDA-graph memory profiling and dies the same way as the sampler did:
+  ```
+  RuntimeError: Could not find nvcc and default cuda_home='/usr/local/cuda' doesn't exist
+  RuntimeError: Engine core initialization failed.
+  ```
+  The FLASHINFER attention sweep run (b1 × 2,048) failed identically.
+* **What it is not:** evidence that FP8 KV or FlashInfer fail on `sm_120`. Both need either a
+  CUDA toolkit in the distro or `flashinfer-cubin`. Neither was installed, because each
+  would be a dependency outside §11.1. An FP8 KV run pinned to `TRITON_ATTN` might work, but
+  the spec asked for vLLM's default pairing, and swapping the backend would change two
+  variables at once.
+* **Consequence:** the FP8 KV-cache ablation has no vLLM data. The llama.cpp `q8_0` KV
+  ablation stands on its own.
+
+### vLLM refuses a context its KV pool cannot hold: an OOM, first filed as `engine_unsupported`
+
+* **Status:** `oom` (record of truth, 2026-11-02)
+* **Date:** 2026-11-01, rerun 2026-11-02. Qwen3-14B AWQ, b1 × 32,768 (+128 generated)
+* **Error (first attempt, 2026-11-01):**
+  ```
+  ValueError: To serve at least one request with the model's max seq len (32896),
+  (5.02 GiB KV cache is needed, which is larger than the available KV cache memory (3.6 GiB).
+  Based on the available memory, the estimated maximum model length is 23600.
+  ```
+* **Error (rerun, 2026-11-02):** the same refusal by a much smaller margin:
+  ```
+  (5.02 GiB KV cache is needed, which is larger than the available KV cache memory (4.83 GiB).
+  Based on the available memory, the estimated maximum model length is 31664.
+  ```
+* **Detail:** vLLM checks capacity at startup and refuses instead of letting CUDA fail. The
+  generic startup handler recorded the first attempt as `engine_unsupported`, the same class
+  of defect as the ExLlamaV3 pre-check above. `server.py` now treats the message as an OOM
+  marker. The misfiled record is in `results/superseded/2026-11-01-vllm-kv-capacity/`, and
+  the rerun is the record of truth.
+* **Context:** 9.39 GiB of AWQ weights plus vLLM's reservation (0.92 of the card, after
+  CUDA graphs and activations) left 3.6 GiB of KV in the first attempt and 4.83 GiB in the
+  rerun. The reservation is a fraction of the *whole* card, so the KV pool moves with
+  whatever else holds VRAM (the desktop, other apps). The rerun fell 1,232 tokens short of
+  32,896. This is a **borderline** OOM, like the native 14B 32K spills. The native engines fit
+  14B Q4_K_M and IQ4_XS at 32K because they size the KV cache to the request and keep no
+  reserve. A higher `--gpu-memory-utilization` would very likely admit it; the core profile
+  keeps one setting for every vLLM run.
+
+### vLLM queues what does not fit, so `ok` at large batch × context is not "fully concurrent"
+
+* **Date:** 2026-11-01/02. Qwen3-8B AWQ and GPTQ, b16 × 8,192
+* **Detail:** this configuration is an OOM on every native engine (19,008 MiB of KV
+  requested). On vLLM both INT4 formats returned `ok`, because vLLM's paged KV pool holds
+  only part of the batch at once: **7.50** requests of 8,320 tokens for AWQ (8,776 MiB pool)
+  and **6.62** for GPTQ (7,752 MiB pool). The pool differs between the two runs because the
+  0.92 reservation is device-wide and what else held VRAM changed. The scheduler ran 6–7
+  requests at a time and queued the rest. The throughput is real, but it is not a 16-way
+  batch, and comparing it with a native b16 number would credit vLLM with capacity it does
+  not have.
+* **Resolution:** the adapter now parses "Maximum concurrency for N tokens per request: Xx"
+  into `engine_metadata.extra.kv_max_concurrency`. When X is below the batch size, it adds a
+  record warning (both records carry it). The un-annotated AWQ record is in
+  `results/superseded/2026-11-01-vllm-concurrency/`, and the rerun replaces it. Every other
+  vLLM configuration in the core profile has X ≥ batch, per the server logs in `logs/`
+  (lowest: 8B b4 × 8,192 at 6.63×; 14B b1 × 8,192 at 2.84×).
+
 ### 32K context on 14B: borderline spills even with "Prefer No Sysmem Fallback"
 
 * **Found:** 2026-10-31, in the core native block
@@ -456,21 +666,26 @@ the harness fixes are covered by regression tests.
 
 ## Runtime failures
 
-_Core profile, native-Windows block (140 runs on llama.cpp, Transformers and ExLlamaV3,
-2026-10-31): 133 `ok` and 7 `oom`. There were no crashes, `build_failed` or
-`engine_unsupported` results; one OOM was first misfiled, as described above. Every failure
-is a capacity limit, listed in the OOM ledger below. The 48 vLLM runs have not run yet: their
-AWQ/GPTQ artifacts need a C compiler in WSL2 (see the GPTQModel entry)._
+_Core profile, 188 runs: 175 `ok`, 8 `oom`, 5 `engine_unsupported`._
+
+* _Native Windows block (140 runs on llama.cpp, Transformers and ExLlamaV3, 2026-10-31):
+  133 `ok`, 7 `oom`. Two KV-cache quality records were rerun on 2026-11-02 after the
+  harness defect above. One OOM was first misfiled. Every failure is a capacity limit._
+* _vLLM block in WSL2 (48 runs, 2026-11-01/02): 42 `ok`, 1 `oom` (14B AWQ at 32K,
+  borderline), 5 `engine_unsupported`. Those five are the four FP8 KV-cache runs and the
+  FLASHINFER attention run, all of which need FlashInfer's JIT build and `nvcc`, which is
+  absent in this environment, not a `sm_120` limit. Four GPTQ quality attempts crashed on loader issues before the
+  two good runs. Those records are superseded, not counted._
 
 Expected candidates, to be confirmed or refuted empirically (§3.2, §12):
 
 | Candidate | What would confirm it | Status |
 |---|---|---|
-| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` | not yet run |
-| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this | not yet run |
-| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error | not yet run |
-| Tier C (14B) OOMs at 5-bit and above | `status: "oom"` recorded with the context and batch at which it happened — the fit/no-fit table is the deliverable | **partly confirmed**: 14B Q5_K_M fits at 2K and 8K context (b1) and fails only at 32K (borderline) |
-| FlashAttention build unavailable for `sm_120` | Engine preflight reports the backend as unavailable; the run records whichever backend was actually used | not yet run |
+| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` | **refuted**: the vLLM 0.32.0 wheel (torch 2.13.0+cu130) served AWQ and GPTQ on the 5070 Ti with its Marlin INT4 kernel and FlashAttention 2. The only kernel gap was FlashInfer, which JIT-builds and needs `nvcc` (entries above): an install gap, not missing `sm_120` support |
+| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this | **refuted**: 8B AWQ at b1 × 2,048 ran on both. Decode 126.5 tok/s (FLASH_ATTN) vs 131.7 (TRITON_ATTN), TTFT 339 vs 345 ms; vLLM's own default picked FLASH_ATTN (127.2 tok/s) |
+| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error | **not tested**: FP8 weights are not in the core profile. The FP8 *KV cache* runs failed for the FlashInfer/`nvcc` reason above, which says nothing about `cutlass_scaled_mm` |
+| Tier C (14B) OOMs at 5-bit and above | `status: "oom"` recorded with the context and batch at which it happened — the fit/no-fit table is the deliverable | **partly confirmed**: 14B Q5_K_M fits at 2K and 8K context (b1) and fails only at 32K (borderline). At 32K even the 4-bit EXL3 4.0 and vLLM AWQ fail, both borderline |
+| FlashAttention build unavailable for `sm_120` | Engine preflight reports the backend as unavailable; the run records whichever backend was actually used | **refuted for the serving engines**: llama.cpp's CUDA flash attention, ExLlamaV3's flash-attn and vLLM's FLASH_ATTN all ran. Only Windows PyTorch's SDPA lacks a fused kernel (entry above) |
 
 ## OOM ledger
 
@@ -486,6 +701,11 @@ owner wants, so it is published even though every row is a failure.
 | Qwen3-4B | bitsandbytes NF4 | Transformers | 8 | 2,048 | bf16 | 13.63 GiB allocated + 1.30 GiB reserved; a 1,024 MiB request failed |
 | Qwen3-14B | GGUF Q5_K_M | llama.cpp | 1 | 32,768 | f16 | 15,086 MiB dedicated + 280 MiB spilled (*borderline*) |
 | Qwen3-14B | EXL3 4.0 bpw | ExLlamaV3 | 1 | 32,768 | fp16 | 14,518 MiB dedicated + 400 MiB spilled (*borderline*) |
+| Qwen3-14B | AWQ INT4 | vLLM (WSL2) | 1 | 32,768 | auto (bf16) | — (refused at startup: 5.02 GiB KV needed, 4.83 GiB in the pool; max 31,664 tokens) (*borderline*) |
+
+Two vLLM configurations returned `ok` only because vLLM queues what its KV pool cannot hold:
+8B AWQ and GPTQ at b16 × 8,192, the shape that is an OOM on every native engine. They ran
+6–7 requests at a time, not 16 (entry above). They count as "ran", not as "fit".
 
 Every other core configuration fits. The largest that fit: 8B at b16 × 2,048 on every format
 (peak 11.6 GB for EXL3); 8B at b4 × 8,192; and 14B Q4_K_M and IQ4_XS at 32K context.

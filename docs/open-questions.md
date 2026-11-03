@@ -255,3 +255,30 @@ tasks, which the records would state (`scored_by_engine`).
 
 **Default in force:** Q15 (a) unchanged; GSM8K runs through Transformers at batch 2.
 **Status:** open for the owner — worth revisiting before Tier B, where it is ~2x slower again.
+
+---
+
+## Q17 — vLLM ran as a separate WSL2 block, after the native runs
+
+The core profile was planned as one shuffled, interleaved plan (§6.3). vLLM has no native
+Windows build (Q3), so its 48 runs could not interleave with the 140 native ones. They ran
+afterwards as their own block in WSL2 Ubuntu on the same card and driver (2026-11-01, with
+`results/plans/core-vllm*.json` holding the plans). Consequences, stated wherever vLLM is
+compared:
+
+* **Session effect.** Methodology §6.7 measured ~8% session-to-session variation on this
+  desktop host. A vLLM-vs-native difference below that is reported as a tie, whatever the
+  within-run IQRs say.
+* **OS effect.** vLLM's numbers include WSL2's scheduling and its GPU paravirtualization
+  layer. They describe "vLLM on this Windows box", not vLLM on native Linux. Nothing in the
+  data separates the engine from the OS.
+* **Memory accounting.** WSL2 has no per-process VRAM counters, so vLLM's peak is
+  device-wide minus the pre-load baseline. It is also vLLM's up-front reservation (0.92 of
+  the card), not what the configuration needed. Weights and KV pool are parsed from vLLM's
+  log instead (docs/failures.md).
+* **Quality is unaffected.** vLLM cannot score on the reference's support, so AWQ/GPTQ
+  quality was scored by Transformers on the same checkpoint (`scored_by_engine`). The
+  scoring uses the same token stream and reference as every other top-k record.
+
+**Status:** accepted for this release. A native-Linux rerun of the vLLM block, ideally
+interleaved with llama.cpp and ExLlamaV3 on the same OS, would remove the first two caveats.

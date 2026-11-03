@@ -1,0 +1,258 @@
+{
+  "record_version": 1,
+  "spec_hash": "sha256:bb2d86c3c69fdbc5c76355ae503e0ae0b4b6cf2cd343179817c71104e09dd77a",
+  "environment_hash": "sha256:11f9b9aac7d42afc20218bd5646d2ddbc6abfd82072c94bb5fc6e3b957b7657d",
+  "spec": {
+    "run_id": "qwen3-4b__gptq-int4__vllm__b1__ctx512__gen0__quality",
+    "spec_version": 1,
+    "model": {
+      "name": "Qwen3-4B",
+      "hf_repo": "Qwen/Qwen3-4B",
+      "revision": "1cfa9a7208912126459214e8b04321603b3df60c",
+      "tier": "A",
+      "params_total": 4022468096,
+      "params_non_embedding": 3633511936,
+      "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+    },
+    "quant": {
+      "format": "gptq",
+      "variant": "INT4",
+      "bits_nominal": 4.0,
+      "imatrix": false,
+      "imatrix_source": null,
+      "calibration_dataset": "c4-en-512seq",
+      "artifact_path": "models/qwen3-4b/qwen3-4b-gptq-int4",
+      "artifact_sha256": null,
+      "producer": "GPTQModel",
+      "producer_version": null,
+      "publisher": null,
+      "publisher_revision": null
+    },
+    "engine": {
+      "name": "vllm",
+      "version": null,
+      "commit": null,
+      "attention_backend": "auto",
+      "kv_cache_dtype": "auto",
+      "n_gpu_layers": null,
+      "flags": [],
+      "extra": {}
+    },
+    "workload": {
+      "kind": "quality",
+      "batch_size": 1,
+      "prompt_tokens": 512,
+      "generate_tokens": 0,
+      "ignore_eos": true,
+      "temperature": 0.0,
+      "seed": 1337,
+      "eval_config": "wikitext2"
+    },
+    "protocol": {
+      "warmup_iters": 2,
+      "measured_iters": 5,
+      "cooldown_target_c": 50,
+      "cooldown_timeout_s": 300,
+      "clocks_locked": false,
+      "timeout_s": 2400,
+      "sample_hz": 10.0
+    }
+  },
+  "status": "ok",
+  "synthetic": false,
+  "environment": {
+    "driver": "617.14",
+    "cuda_runtime": "13.0",
+    "torch": "2.13.0+cu130",
+    "torch_arch_list": [
+      "sm_75",
+      "sm_80",
+      "sm_86",
+      "sm_90",
+      "sm_100",
+      "sm_120"
+    ],
+    "gpu_name": "NVIDIA GeForce RTX 5070 Ti",
+    "gpu_uuid": "GPU-943140c6-55d3-370c-56e4-67efaeeab433",
+    "vram_total_mb": 16303,
+    "is_wsl": true,
+    "cpu": "Intel(R) Core(TM) Ultra 7 270K Plus",
+    "ram_gb": 15.3,
+    "os": "Linux 6.18.33.2-microsoft-standard-WSL2",
+    "python": "3.12.16",
+    "hostname": "DESKTOP-7IMNI54",
+    "nvml_driver": "617.14",
+    "timestamp_utc": "2026-11-01T17:42:52Z"
+  },
+  "engine_metadata": {
+    "name": "transformers",
+    "version": "5.19.0",
+    "commit": null,
+    "attention_backend": "sdpa",
+    "kv_cache_dtype": null,
+    "kernels": [],
+    "binary_path": null,
+    "extra": {
+      "torch": "2.13.0+cu130",
+      "loaded_by": "gptqmodel",
+      "gptq_kernel": "TorchLinear",
+      "dtype": "torch.bfloat16",
+      "attn_implementation": "sdpa"
+    }
+  },
+  "latency": {
+    "ttft_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "itl_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "decode_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "prefill_tok_s": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "e2e_latency_ms": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "throughput_tok_s_total": {
+      "p50": null,
+      "p90": null,
+      "p95": null,
+      "p99": null,
+      "mean": null,
+      "std": null,
+      "iqr": null,
+      "min": null,
+      "max": null,
+      "n": 0,
+      "samples": []
+    },
+    "per_token_timestamps_ms": []
+  },
+  "memory": {
+    "vram_weights_mb": 2565.84765625,
+    "vram_kv_mb": null,
+    "vram_peak_allocated_mb": null,
+    "vram_peak_nvsmi_mb": 5357.69140625,
+    "vram_baseline_nvsmi_mb": 918.71875,
+    "vram_peak_attributed_mb": 4438.97265625,
+    "vram_accounting": "device_wide",
+    "vram_shared_peak_mb": null,
+    "effective_bpw": 4.165330294927095,
+    "weight_file_bytes": 2669888992,
+    "weight_bytes_non_embedding": 1891847168,
+    "load_time_s": 63.13923883299958
+  },
+  "power": {
+    "power_avg_w": 165.4216469072165,
+    "power_peak_w": 299.985,
+    "energy_j": 12834.39698611161,
+    "tokens_per_joule": null,
+    "sm_clock_avg_mhz": 1719.3492268041236,
+    "gpu_temp_start_c": 40.0,
+    "gpu_temp_end_c": 41.0,
+    "throttle_reasons": [
+      "sw_power_cap",
+      "unknown_0x400"
+    ],
+    "throttled": false,
+    "throttled_fraction": 0.0,
+    "power_capped": true,
+    "power_capped_fraction": 0.4381443298969072,
+    "samples_n": 776,
+    "sample_hz_effective": 9.999953795955442
+  },
+  "quality": {
+    "reference_id": "qwen3-4b-fp16@cee1a0eae5e8",
+    "eval_stream_sha": "sha256:cee1a0eae5e8af2397d9b634b4407c9942dfc192d2b810882dab3f80e5b7af9d",
+    "ppl_wikitext2": 13.298285147364462,
+    "ppl_config": {
+      "ctx": 2048,
+      "stride": 2048,
+      "tokens": 298792,
+      "add_bos": false,
+      "scoring": "every position of each non-overlapping chunk except the first"
+    },
+    "ppl_reference": 13.05216919217972,
+    "kl_div": {
+      "mean": 0.07795976653057529,
+      "p90": 0.15908409750331312,
+      "p99": 0.9581289882040946,
+      "max": 16.832242047523525,
+      "topk": 128,
+      "tail_mass_estimated": true,
+      "estimator": "topk-reference"
+    },
+    "top1_agreement": 0.8952147313181076,
+    "top5_agreement": 0.994839219256205,
+    "lm_eval": {},
+    "lm_eval_limit": null,
+    "longctx_retrieval": {},
+    "scored_by_engine": "transformers",
+    "token_stream_verified": true,
+    "calibration_disjoint_from_eval": true
+  },
+  "warnings": [
+    "quality scored by transformers: vllm cannot return log-probs on the reference's top-k support, so the format's scoring engine loaded the same checkpoint",
+    "eval config asks for add_bos but this tokenizer has no BOS token; chunks are scored without one (recorded as add_bos=false)",
+    "VRAM is device-wide (no per-process NVML accounting on this driver model); 919 MB was already in use by other processes before load and is subtracted in vram_peak_attributed_mb"
+  ],
+  "artifacts": {
+    "candidate_logprobs": "/mnt/d/Projects/quant-bench-5070ti/reference_cache/qwen3-4b/cand-bb2d86c3c69fdbc5c76355ae.npz"
+  },
+  "error": null,
+  "stderr_tail": "W1102 01:42:54.787000 788 torch/utils/_pytree.py:630] <enum 'KernelPreference'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.\nW1102 01:42:54.896000 788 torch/utils/_pytree.py:630] <enum 'ScaleCalculationMode'> is an Enum subclass and is now natively supported by torch.compile as an opaque value type. Calling register_constant() on Enum subclasses is deprecated and will be an error in a future release.\nINFO:tokenicer.tokenicer:Tokenicer: Auto fixed pad_token_id=151643 (token='<|endoftext|>').\nWARNING:accelerate.utils.modeling:The model weights are not tied. Please use the `tie_weights` method before using the `infer_auto_device` function.\nINFO:tokenicer.tokenicer:Tokenicer: Auto fixed pad_token_id=151643 (token='<|endoftext|>').\n",
+  "duration_s": 143.66431317100069
+}

@@ -1,0 +1,28 @@
+{
+  "artifact_path": "/mnt/d/Projects/quant-bench-5070ti/models/qwen3-4b/qwen3-4b-gptq-int4",
+  "sha256": "sha256:6166002be9b2af179ebe25bcd723ade2a52318ce121d3e56bfbc1dc6403f0520",
+  "producer": "GPTQModel",
+  "producer_version": "7.6.0",
+  "command": [
+    "GPTQModel.quantize",
+    "/mnt/d/Projects/quant-bench-5070ti/models/qwen3-4b/hf",
+    "bits=4",
+    "group_size=128",
+    "calib=c4-en-validation-00000.txt",
+    "n=512",
+    "seq=512"
+  ],
+  "calibration_dataset": "c4-en-validation-00000.txt[:512]@512",
+  "imatrix": false,
+  "imatrix_source": null,
+  "publisher": null,
+  "publisher_revision": null,
+  "duration_s": 1574.81,
+  "created_utc": "2026-11-01T13:00:31Z",
+  "bits": 4,
+  "group_size": 128,
+  "desc_act": true,
+  "sym": true,
+  "true_sequential": true,
+  "fallback": "Fallback(strategy=<FallbackStrategy.RTN: 'rtn'>, threshold='0.5%', smooth=None)"
+}

@@ -7,21 +7,18 @@ A reproducible single-card benchmark matrix for the NVIDIA RTX 5070 Ti (Blackwel
 `sm_120`, 16 GB GDDR7), covering GGUF K-quants and i-quants, AWQ, GPTQ, FP8, NF4 and EXL3
 across llama.cpp, vLLM, ExLlamaV3 and HF Transformers.
 
-> **Status: M1 and M2 complete on real hardware (Tier A `smoke` only).**
-> Runs: 2026-10-17/18, RTX 5070 Ti, driver 617.14, llama.cpp b11706, native Windows 11.
-> One model (Qwen3-4B), two GGUF quants against BF16/F16 references, so the tables below
-> demonstrate the instrument; they are not yet the recommendation the repo exists to make.
+> **Status: `core` profile complete (2026-11-02).** Qwen3-4B, 8B and 14B; 188 runs: 175
+> `ok`, 8 `oom` (a result, not an error: see the [OOM ledger](docs/failures.md#oom-ledger)),
+> and 5 `engine_unsupported`. Those five are vLLM's FlashInfer paths, which need a CUDA
+> toolkit the WSL2 environment does not have. llama.cpp, ExLlamaV3 and Transformers ran on
+> native Windows. vLLM ran separately in WSL2. FP8 weights are not in this profile.
+> Full analysis: **[docs/findings.md](docs/findings.md)**.
 >
-> **What the instrument already shows:** Q8_0 is indistinguishable from the reference on
-> every measure (KL 0.0016 nats/token, all downstream tasks tied). Q4_K_M is 39% faster and
-> 38% smaller at batch 1, at a cost of KL 0.05, a changed top token at ~9% of positions, and
-> statistically real but small losses on GSM8K (−2.0 points) and HellaSwag (−0.5). Details,
-> uncertainties and caveats: [docs/findings.md](docs/findings.md).
->
-> Host caveats (native Windows): other processes hold ~2–5 GiB of the card, and the driver's
-> sysmem fallback spills allocations to system RAM instead of OOMing. VRAM is attributed
-> per process from Windows' GPU counters, and a spilled run is recorded as OOM; see
-> [methodology](docs/methodology.md#vram-accounting-modes) and [failures](docs/failures.md).
+> **In one paragraph:** at batch 1, an imatrix GGUF on llama.cpp (IQ4_XS) was the fastest
+> option on 4B and 8B, and better than plain Q4_K_M. EXL3 4.0 gave the lowest KL of any 4-bit
+> format at about the same speed. vLLM with GPTQ wins batched serving of short prompts, by up
+> to 1.55×, but its edge is gone by 8K-token prompts. Perplexity hid KL gaps of up to 31×.
+> A q8_0 KV cache is close to free; q4_0 is not.
 
 ---
 
@@ -30,20 +27,29 @@ across llama.cpp, vLLM, ExLlamaV3 and HF Transformers.
 ![Headline Pareto: KL divergence vs decode throughput at batch 1](figures/01-headline-pareto.png)
 
 _Figure 1 — quality cost (KL divergence vs the FP16 reference, log x, lower is better)
-against decode throughput at batch 1. Marker size ∝ peak VRAM, colour = engine, shape =
-format family, dashed line = Pareto frontier. **Not yet generated: no runs have been
-executed.**_
+against decode throughput at batch 1, one panel per model. Marker size ∝ weight memory,
+colour = engine, shape = format family, dashed line = Pareto frontier within the model.
+llama.cpp points use llama-perplexity KL, the others top-128 reference KL; compare within
+one estimator._
 
 ## Recommendation table
 
-<!-- BEGIN quantbench:recommendations -->
-| KL budget (nats/token) | use | decode tok/s (p50, b1) | peak VRAM, device (MiB) | peak VRAM, this run (MiB) | tied configs |
-| --- | --- | --- | --- | --- | --- |
-| 0.010 | gguf:Q8_0 (llama.cpp) | 143.545 | 4,493.602 | 4,493.602 | 1 |
-| 0.050 | gguf:Q8_0 (llama.cpp) | 143.545 | 4,493.602 | 4,493.602 | 1 |
-| 0.100 | gguf:Q4_K_M (llama.cpp) | 199.428 | 2,791.586 | 2,791.586 | 1 |
+The fastest measured configuration at batch 1 within each KL budget, per model.
 
-**Chosen from 2 candidate configuration(s) only** (gguf:Q4_K_M (llama.cpp), gguf:Q8_0 (llama.cpp); model: Qwen3-4B; KL estimator: llama-perplexity). A row is the fastest *measured* configuration within its KL budget, not a claim about formats that have not run. Configurations whose IQRs overlap are reported as tied rather than ranked (§6.9). Peak VRAM is per-process (Windows GPU Process Memory counters), the figure that decides whether it fits.
+<!-- BEGIN quantbench:recommendations -->
+| model | prompt | KL budget (nats/token) | use | its KL | KL estimator | decode tok/s (p50, b1) | peak VRAM, device (MiB) | peak VRAM, this run (MiB) | tied configs |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Qwen3-14B | 2048 | 0.010 | — | — | — | — | — | — | — |
+| Qwen3-14B | 2048 | 0.050 | exl3:4.0 (exllamav3) | 0.014 | topk-reference | 84.0 | 8298 | 8298 | 1 |
+| Qwen3-14B | 2048 | 0.100 | exl3:4.0 (exllamav3) | 0.014 | topk-reference | 84.0 | 8298 | 8298 | 1 |
+| Qwen3-4B | 512 | 0.010 | exl3:6.0 (exllamav3) | 0.004 | topk-reference | 159.8 | 4088 | 4088 | 1 |
+| Qwen3-4B | 512 | 0.050 | gguf:IQ4_XS (llama.cpp) | 0.047 | llama-perplexity | 233.1 | 2576 | 2576 | 1 |
+| Qwen3-4B | 512 | 0.100 | gguf:IQ4_XS (llama.cpp) | 0.047 | llama-perplexity | 233.1 | 2576 | 2576 | 1 |
+| Qwen3-8B | 512 | 0.010 | — | — | — | — | — | — | — |
+| Qwen3-8B | 512 | 0.050 | gguf:IQ4_XS (llama.cpp) | 0.030 | llama-perplexity | 152.0 | 4472 | 4472 | 1 |
+| Qwen3-8B | 512 | 0.100 | gguf:IQ4_XS (llama.cpp) | 0.030 | llama-perplexity | 152.0 | 4472 | 4472 | 1 |
+
+**Chosen from 10 candidate configuration(s) only** (awq:INT4 (vllm), exl3:4.0 (exllamav3), exl3:6.0 (exllamav3), gguf:IQ4_XS (llama.cpp), gguf:Q4_K_M (llama.cpp), gguf:Q4_K_M-imat (llama.cpp), gguf:Q5_K_M (llama.cpp), gguf:Q8_0 (llama.cpp), gptq:INT4 (vllm), nf4:NF4 (transformers); model: Qwen3-14B, Qwen3-4B, Qwen3-8B; KL estimator: llama-perplexity, topk-reference). A row is the fastest *measured* configuration within its KL budget at batch 1, timed at one prompt length per model (the one most configurations ran at). It is not a claim about formats that have not run. Configurations whose IQRs overlap are reported as tied rather than ranked (§6.9). Ranking is within a model. The two KL estimators (llama-perplexity: full vocabulary vs the F16 GGUF; topk-reference: top-128 support vs the BF16 checkpoint) are different instruments, so 'its KL' compares cleanly only within one estimator. Peak VRAM is per-process (Windows GPU Process Memory counters) for native runs. For vLLM under WSL2 it is device-wide minus the pre-load baseline, and it is vLLM's up-front reservation, not what the configuration needed.
 <!-- END quantbench:recommendations -->
 
 ## Hypotheses
@@ -65,21 +71,50 @@ of them is an acceptable outcome.
 <!-- BEGIN quantbench:hypotheses -->
 | hypothesis | statement | evidence | verdict |
 | --- | --- | --- | --- |
-| H1 | Q5_K_M beats Q4_K_M on quality-per-VRAM below 8B, inverting under KV pressure | insufficient data: needs quality runs for gguf:Q5_K_M | — |
-| H2 | PPL delta understates quantization damage relative to KL divergence | preliminary (n=2 configurations per KL estimator) — see docs/findings.md | — |
-| H3 | INT4 + Marlin-class kernels beat GGUF Q4_K_M batched, but not at batch 1 | insufficient data: needs AWQ/GPTQ latency runs (M4) | — |
-| H4 | KV-cache quantization buys more usable context per GB than weight quantization | insufficient data: needs a KV-cache dtype sweep (core profile) | — |
+| H1 | Q5_K_M beats Q4_K_M on quality-per-VRAM below 8B, inverting under KV pressure | data present — see docs/findings.md | first half supported (Q5_K_M cuts KL ~3x for +16% weights); inversion not seen at <= 8B, appears at 14B / 32K |
+| H2 | PPL delta understates quantization damage relative to KL divergence | data present (n=15) — see docs/findings.md | supported: equal PPL hides 1.75-31x KL gaps; KL-PPL rank correlation only 0.62 in llama-perplexity |
+| H3 | INT4 + Marlin-class kernels beat GGUF Q4_K_M batched, but not at batch 1 | data present — see docs/findings.md | supported at short prompts (vLLM INT4 up to 1.55x batched); fades by 2K-8K prompts; batch 1 ties (Q4_K_M) or loses to IQ4_XS |
+| H4 | KV-cache quantization buys more usable context per GB than weight quantization | data present — see docs/findings.md | supported for q8_0 KV (~130x less KL per GiB than a weight step); not for q4_0 KV (about par); 8B Q4_K_M only |
 <!-- END quantbench:hypotheses -->
 
 ## What ran, what didn't
 
 <!-- BEGIN quantbench:coverage -->
-| model | format_variant | ok |
-| --- | --- | --- |
-| Qwen3-4B | bf16:reference | 2 |
-| Qwen3-4B | gguf:F16 | 1 |
-| Qwen3-4B | gguf:Q4_K_M | 4 |
-| Qwen3-4B | gguf:Q8_0 | 4 |
+| model | format_variant | engine_unsupported | ok | oom |
+| --- | --- | --- | --- | --- |
+| Qwen3-14B | awq:INT4 | 0 | 2 | 1 |
+| Qwen3-14B | bf16:reference | 0 | 1 | 0 |
+| Qwen3-14B | exl3:4.0 | 0 | 3 | 1 |
+| Qwen3-14B | gguf:F16 | 0 | 1 | 0 |
+| Qwen3-14B | gguf:IQ4_XS | 0 | 4 | 0 |
+| Qwen3-14B | gguf:Q4_K_M | 0 | 4 | 0 |
+| Qwen3-14B | gguf:Q5_K_M | 0 | 2 | 1 |
+| Qwen3-4B | awq:INT4 | 0 | 9 | 0 |
+| Qwen3-4B | bf16:reference | 0 | 3 | 0 |
+| Qwen3-4B | exl3:3.0 | 0 | 1 | 0 |
+| Qwen3-4B | exl3:4.0 | 0 | 9 | 0 |
+| Qwen3-4B | exl3:5.0 | 0 | 1 | 0 |
+| Qwen3-4B | exl3:6.0 | 0 | 9 | 0 |
+| Qwen3-4B | gguf:F16 | 0 | 1 | 0 |
+| Qwen3-4B | gguf:IQ4_XS | 0 | 9 | 0 |
+| Qwen3-4B | gguf:Q4_K_M | 0 | 11 | 0 |
+| Qwen3-4B | gguf:Q4_K_M-imat | 0 | 9 | 0 |
+| Qwen3-4B | gguf:Q5_K_M | 0 | 9 | 0 |
+| Qwen3-4B | gguf:Q6_K | 0 | 1 | 0 |
+| Qwen3-4B | gguf:Q8_0 | 0 | 11 | 0 |
+| Qwen3-4B | gptq:INT4 | 0 | 9 | 0 |
+| Qwen3-4B | nf4:NF4 | 0 | 8 | 1 |
+| Qwen3-8B | awq:INT4 | 5 | 12 | 0 |
+| Qwen3-8B | bf16:reference | 0 | 1 | 0 |
+| Qwen3-8B | exl3:4.0 | 0 | 9 | 1 |
+| Qwen3-8B | exl3:5.0 | 0 | 1 | 0 |
+| Qwen3-8B | gguf:F16 | 0 | 1 | 0 |
+| Qwen3-8B | gguf:IQ4_XS | 0 | 9 | 1 |
+| Qwen3-8B | gguf:Q4_K_M | 0 | 15 | 1 |
+| Qwen3-8B | gguf:Q4_K_M-imat | 0 | 1 | 0 |
+| Qwen3-8B | gguf:Q5_K_M | 0 | 9 | 1 |
+| Qwen3-8B | gguf:Q6_K | 0 | 1 | 0 |
+| Qwen3-8B | gptq:INT4 | 0 | 10 | 0 |
 <!-- END quantbench:coverage -->
 
 Build failures and unsupported paths are published in [docs/failures.md](docs/failures.md)
@@ -105,24 +140,26 @@ Scores in %. Each cell: score (retention vs reference; paired Δ in points with 
 
 ## Latency, memory and power measurements
 
-<!-- BEGIN quantbench:latency -->
-| model | format | engine | batch | prompt | gen | decode tok/s (p50) | IQR | TTFT ms (p50) | ITL ms (p50) | ITL ms (p99) | peak VRAM MiB (run) | eff. bpw | tok/J | power-capped |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Qwen3-4B | gguf:Q4_K_M | llama.cpp | 1 | 512 | 128 | 199.43 | 3.94 | 68.32 | 4.85 | 6.33 | 2,791.59 | 4.78 | 0.86 | 0% |
-| Qwen3-4B | gguf:Q8_0 | llama.cpp | 1 | 512 | 128 | 143.55 | 1.22 | 60.65 | 6.84 | 7.98 | 4,493.60 | 8.50 | 0.64 | 17% |
-
-Medians over measured repetitions; IQR is of per-request decode rate. Rows whose IQRs overlap are statistically indistinguishable (§6.9). Peak VRAM is attributable to the run; see the VRAM note in docs/methodology.md for how that is defined per host.
-<!-- END quantbench:latency -->
+Every successful latency run, one row each, is generated into
+[docs/findings.md](docs/findings.md#latency-memory-and-power-measurements). It has about
+180 rows, too many for this page. Figures 4–9 draw it.
 
 ## Measurement environment
 
 <!-- BEGIN quantbench:environment -->
 | gpu_name | driver | engine | engine_version | is_wsl | vram_accounting |
 | --- | --- | --- | --- | --- | --- |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | vllm | 0.32.0 | True | device_wide |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | vllm | — | True | — |
 | NVIDIA GeForce RTX 5070 Ti | 617.14 | transformers | 5.20.1 | False | per_process_wddm |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | exllamav3 | 1.6.5 | False | per_process_wddm |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | llama.cpp | b11706 | False | per_process_wddm |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | vllm | 5.19.0 | True | device_wide |
 | NVIDIA GeForce RTX 5070 Ti | 617.14 | transformers | 5.20.1 | False | device_wide |
 | NVIDIA GeForce RTX 5070 Ti | 617.14 | llama.cpp | b11706 | False | device_wide |
-| NVIDIA GeForce RTX 5070 Ti | 617.14 | llama.cpp | b11706 | False | per_process_wddm |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | transformers | 5.20.1 | False | — |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | exllamav3 | — | False | — |
+| NVIDIA GeForce RTX 5070 Ti | 617.14 | llama.cpp | — | False | — |
 <!-- END quantbench:environment -->
 
 ---
@@ -202,8 +239,15 @@ Absence here is deliberate, not oversight:
 - Cross-engine perplexity is not directly comparable; quality metrics are computed in one
   harness over one token stream wherever possible, and labelled `scored_by_engine` where
   not.
-- If measurements are taken under WSL2, batch-1 latency is noisier than native Linux. The
-  `is_wsl` flag is recorded in every run record and surfaces in the environment table.
+- The measurement host is a Windows desktop. Other processes hold 2–5 GiB of the card,
+  and session-to-session speed varies by ~8% (methodology §6.7). Treat smaller differences
+  between sessions as ties.
+- vLLM has no native Windows build. Its 48 runs were a separate block in WSL2, after the
+  native runs (open question Q17). Its numbers carry an OS effect and a session effect, and
+  its peak VRAM is a reservation. Without a CUDA toolkit in the distro, its FlashInfer paths
+  (and therefore the FP8 KV cache) could not run.
+- Downstream accuracy (lm-eval) covers Tier A only (Qwen3-4B Q8_0 and Q4_K_M).
+- FP8 W8A8 is in the format catalogue but was not part of the core profile.
 
 ## Layout
 

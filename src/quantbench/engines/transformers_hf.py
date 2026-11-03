@@ -142,7 +142,20 @@ class TransformersEngine(BaseEngine):
         before = torch.cuda.memory_allocated()
         t0 = time.perf_counter()
         try:
-            self.model = AutoModelForCausalLM.from_pretrained(source, **kwargs)
+            if spec.quant.format == "gptq":
+                # Transformers routes GPTQ through optimum, which is not a §11.1 dependency;
+                # GPTQModel (which wrote the checkpoint) loads it into the same HF model class.
+                # Its pure-PyTorch kernel: AUTO picks Marlin, which JIT-builds (ninja + nvcc).
+                from gptqmodel import BACKEND, GPTQModel
+
+                wrapper = GPTQModel.load(str(source), device="cuda:0", backend=BACKEND.GPTQ_TORCH)
+                self.model = wrapper.model
+                self._meta["loaded_by"] = "gptqmodel"
+                self._meta["gptq_kernel"] = type(
+                    next(m for m in self.model.modules() if hasattr(m, "qweight"))
+                ).__name__
+            else:
+                self.model = AutoModelForCausalLM.from_pretrained(source, **kwargs)
         except torch.OutOfMemoryError as exc:
             raise EngineOOM(str(exc)) from exc
         except RuntimeError as exc:

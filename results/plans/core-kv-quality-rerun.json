@@ -1,0 +1,129 @@
+{
+  "profile": "core",
+  "seed": 1337,
+  "order": "shuffle",
+  "created_utc": "2026-10-31T06:29:43Z",
+  "quantbench_version": "0.1.0",
+  "entries": [
+    {
+      "run_id": "qwen3-8b__gguf-q4-k-m__llama-cpp__b1__ctx512__gen0__quality__kv-q8-0__attn-cuda-fa",
+      "spec_version": 1,
+      "model": {
+        "name": "Qwen3-8B",
+        "hf_repo": "Qwen/Qwen3-8B",
+        "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "tier": "B",
+        "params_total": 8190735360,
+        "params_non_embedding": 6946075648,
+        "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      "quant": {
+        "format": "gguf",
+        "variant": "Q4_K_M",
+        "bits_nominal": 4.0,
+        "imatrix": false,
+        "imatrix_source": null,
+        "calibration_dataset": null,
+        "artifact_path": "models/qwen3-8b/qwen3-8b-q4_k_m.gguf",
+        "artifact_sha256": null,
+        "producer": "llama-quantize",
+        "producer_version": null,
+        "publisher": null,
+        "publisher_revision": null
+      },
+      "engine": {
+        "name": "llama.cpp",
+        "version": null,
+        "commit": null,
+        "attention_backend": "cuda-fa",
+        "kv_cache_dtype": "q8_0",
+        "n_gpu_layers": -1,
+        "flags": [],
+        "extra": {}
+      },
+      "workload": {
+        "kind": "quality",
+        "batch_size": 1,
+        "prompt_tokens": 512,
+        "generate_tokens": 0,
+        "ignore_eos": true,
+        "temperature": 0.0,
+        "seed": 1337,
+        "eval_config": "wikitext2"
+      },
+      "protocol": {
+        "warmup_iters": 2,
+        "measured_iters": 5,
+        "cooldown_target_c": 50,
+        "cooldown_timeout_s": 300,
+        "clocks_locked": false,
+        "timeout_s": 2400,
+        "sample_hz": 10.0
+      }
+    },
+    {
+      "run_id": "qwen3-8b__gguf-q4-k-m__llama-cpp__b1__ctx512__gen0__quality__kv-q4-0__attn-cuda-fa",
+      "spec_version": 1,
+      "model": {
+        "name": "Qwen3-8B",
+        "hf_repo": "Qwen/Qwen3-8B",
+        "revision": "b968826d9c46dd6066d109eabc6255188de91218",
+        "tier": "B",
+        "params_total": 8190735360,
+        "params_non_embedding": 6946075648,
+        "tokenizer_sha256": "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+      },
+      "quant": {
+        "format": "gguf",
+        "variant": "Q4_K_M",
+        "bits_nominal": 4.0,
+        "imatrix": false,
+        "imatrix_source": null,
+        "calibration_dataset": null,
+        "artifact_path": "models/qwen3-8b/qwen3-8b-q4_k_m.gguf",
+        "artifact_sha256": null,
+        "producer": "llama-quantize",
+        "producer_version": null,
+        "publisher": null,
+        "publisher_revision": null
+      },
+      "engine": {
+        "name": "llama.cpp",
+        "version": null,
+        "commit": null,
+        "attention_backend": "cuda-fa",
+        "kv_cache_dtype": "q4_0",
+        "n_gpu_layers": -1,
+        "flags": [],
+        "extra": {}
+      },
+      "workload": {
+        "kind": "quality",
+        "batch_size": 1,
+        "prompt_tokens": 512,
+        "generate_tokens": 0,
+        "ignore_eos": true,
+        "temperature": 0.0,
+        "seed": 1337,
+        "eval_config": "wikitext2"
+      },
+      "protocol": {
+        "warmup_iters": 2,
+        "measured_iters": 5,
+        "cooldown_target_c": 50,
+        "cooldown_timeout_s": 300,
+        "clocks_locked": false,
+        "timeout_s": 2400,
+        "sample_hz": 10.0
+      }
+    }
+  ],
+  "scoring_routes": {
+    "awq:INT4@vllm": "transformers",
+    "gptq:INT4@vllm": "transformers"
+  },
+  "notes": [
+    "deduplicated 7 identical specs",
+    "core minus the 48 vLLM entries (AWQ/GPTQ artifacts blocked on a WSL C compiler); order is the core profile's seed-1337 shuffle with those entries removed"
+  ]
+}

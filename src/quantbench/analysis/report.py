@@ -54,35 +54,61 @@ def recommendation_section(frame: pd.DataFrame) -> Section:
         return Section("recommendations", markdown_table(table))
     table = table.rename(
         columns={
+            "prompt_tokens": "prompt",
             "kl_budget": "KL budget (nats/token)",
             "recommendation": "use",
+            "kl_mean": "its KL",
+            "kl_estimator": "KL estimator",
             "decode_tok_s_p50": "decode tok/s (p50, b1)",
             "vram_peak_nvsmi_mb": "peak VRAM, device (MiB)",
             "vram_peak_attributed_mb": "peak VRAM, this run (MiB)",
             "n_tied": "tied configs",
         }
     )
+    for col in ("prompt", "tied configs"):
+        if col in table.columns:
+            table[col] = table[col].astype("Int64")
+    for col in ("peak VRAM, device (MiB)", "peak VRAM, this run (MiB)"):
+        if col in table.columns:
+            table[col] = pd.to_numeric(table[col], errors="coerce").round().astype("Int64")
+    if "decode tok/s (p50, b1)" in table.columns:
+        table["decode tok/s (p50, b1)"] = table["decode tok/s (p50, b1)"].map(
+            lambda v: DASH if pd.isna(v) else f"{v:.1f}"
+        )
     joined = stats.quality_vs_latency(frame)
     candidates = sorted({f"{r.format_variant} ({r.engine})" for r in joined.itertuples()})
     models = sorted({str(m) for m in joined["model"].unique()})
     estimators = sorted({str(e) for e in joined.get("kl_estimator", pd.Series()).dropna()})
     latency_rows = frame[frame.get("workload_kind") == "latency"] if not frame.empty else frame
     modes = set(latency_rows.get("vram_accounting", pd.Series(dtype=str)).dropna())
-    vram = (
-        "Device peak includes other processes on this host (no per-process accounting); "
-        "'this run' subtracts the pre-load baseline."
-        if "device_wide" in modes
-        else "Peak VRAM is per-process (Windows GPU Process Memory counters), the figure that "
-        "decides whether it fits."
-        if "per_process_wddm" in modes
-        else "Peak VRAM is process-level NVML, the figure that decides whether it fits."
-    )
+    if {"device_wide", "per_process_wddm"} <= modes:
+        vram = (
+            "Peak VRAM is per-process (Windows GPU Process Memory counters) for native runs. "
+            "For vLLM under WSL2 it is device-wide minus the pre-load baseline, and it is "
+            "vLLM's up-front reservation, not what the configuration needed."
+        )
+    elif "device_wide" in modes:
+        vram = (
+            "Device peak includes other processes on this host (no per-process accounting); "
+            "'this run' subtracts the pre-load baseline."
+        )
+    elif "per_process_wddm" in modes:
+        vram = (
+            "Peak VRAM is per-process (Windows GPU Process Memory counters), the figure that "
+            "decides whether it fits."
+        )
+    else:
+        vram = "Peak VRAM is process-level NVML, the figure that decides whether it fits."
     note = (
         f"\n\n**Chosen from {len(candidates)} candidate configuration(s) only** "
         f"({', '.join(candidates)}; model: {', '.join(models)}; KL estimator: "
         f"{', '.join(estimators) or DASH}). A row is the fastest *measured* configuration "
-        "within its KL budget, not a claim about formats that have not run. Configurations "
-        f"whose IQRs overlap are reported as tied rather than ranked (§6.9). {vram}"
+        "within its KL budget at batch 1, timed at one prompt length per model (the one most "
+        "configurations ran at). It is not a claim about formats that have not run. "
+        "Configurations whose IQRs overlap are reported as tied rather than ranked (§6.9). "
+        "Ranking is within a model. The two KL estimators (llama-perplexity: full vocabulary "
+        "vs the F16 GGUF; topk-reference: top-128 support vs the BF16 checkpoint) are "
+        f"different instruments, so 'its KL' compares cleanly only within one estimator. {vram}"
     )
     return Section("recommendations", markdown_table(table, digits=3) + note)
 
@@ -177,6 +203,19 @@ def hypothesis_evidence(frame: pd.DataFrame) -> dict[str, str]:
     return out
 
 
+def load_verdicts(path: Path | None = None) -> dict[str, str]:
+    """Hypothesis verdicts as written in ``configs/verdicts.yaml`` (prose lives in findings)."""
+    import yaml
+
+    from quantbench.paths import configs_dir
+
+    path = path or configs_dir() / "verdicts.yaml"
+    if not path.exists():
+        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    return {str(k): str(v).strip() for k, v in data.items() if v}
+
+
 def hypotheses_section(frame: pd.DataFrame) -> Section:
     """Per-hypothesis evidence status. Absent evidence says what is missing; never a guess."""
     statements = {
@@ -186,16 +225,62 @@ def hypotheses_section(frame: pd.DataFrame) -> Section:
         "H4": "KV-cache quantization buys more usable context per GB than weight quantization",
     }
     evidence = hypothesis_evidence(frame) if not frame.empty else {}
+    verdicts = load_verdicts()
     rows = [
         {
             "hypothesis": key,
             "statement": statement,
             "evidence": evidence.get(key, "insufficient data"),
-            "verdict": DASH,
+            # a verdict is a written judgment, never computed; it is shown only where the
+            # data it rests on is present
+            "verdict": verdicts.get(key, DASH)
+            if evidence.get(key, "").startswith(("data present", "preliminary"))
+            else DASH,
         }
         for key, statement in statements.items()
     ]
     return Section("hypotheses", markdown_table(pd.DataFrame(rows)))
+
+
+def quality_section(frame: pd.DataFrame) -> Section:
+    """The quality ladder: every quantized configuration's KL, per model and per estimator.
+
+    Rows are grouped by KL estimator because the two are different instruments (methodology
+    §2); within a group they sort by KL. PPL change is against that row's own reference
+    over the identical scored positions, in percent so models compare.
+    """
+    q = _quantized_quality(frame)
+    if q.empty:
+        return Section("quality", markdown_table(pd.DataFrame()))
+    q = q.assign(ppl_change=100.0 * (q["ppl_wikitext2"] - q["ppl_reference"]) / q["ppl_reference"])
+    q = q.drop_duplicates(["model", "format_variant", "engine", "kv_cache_dtype", "kl_estimator"])
+    q = q.sort_values(["model", "kl_estimator", "kl_mean"])
+    rows = []
+    for r in q.itertuples():
+        kv = str(r.kv_cache_dtype or "")
+        rows.append(
+            {
+                "model": r.model,
+                "KL estimator": r.kl_estimator,
+                "format": r.format_variant
+                + ("" if kv in stats.DEFAULT_KV_DTYPES or not kv else f", KV {kv}"),
+                "scored by": r.scored_by_engine,
+                "eff. bpw": r.effective_bpw,
+                "KL mean": f"{r.kl_mean:.4f}",
+                "KL p99": f"{r.kl_p99:.3f}" if pd.notna(r.kl_p99) else DASH,
+                "top-1 %": f"{100 * r.top1_agreement:.1f}" if pd.notna(r.top1_agreement) else DASH,
+                "top-5 %": f"{100 * r.top5_agreement:.1f}" if pd.notna(r.top5_agreement) else DASH,
+                "PPL change %": f"{r.ppl_change:+.2f}" if pd.notna(r.ppl_change) else DASH,
+            }
+        )
+    note = (
+        "\n\nKL in nats/token against the FP16 reference. llama-perplexity: full vocabulary "
+        "vs the F16 GGUF, second half of each 2,048-token chunk. topk-reference: top-128 "
+        "support vs the BF16 checkpoint, every position of the corpus. Compare KL only within "
+        'one estimator. "scored by" names the engine that produced the log-probs: AWQ and '
+        "GPTQ are served by vLLM but scored by Transformers on the same checkpoint."
+    )
+    return Section("quality", markdown_table(pd.DataFrame(rows)) + note)
 
 
 LATENCY_COLUMNS = {
@@ -307,6 +392,7 @@ def build_sections(frame: pd.DataFrame, paired: pd.DataFrame | None = None) -> l
         recommendation_section(frame),
         coverage_section(frame),
         hypotheses_section(frame),
+        quality_section(frame),
         latency_section(frame),
         environment_section(frame),
     ]

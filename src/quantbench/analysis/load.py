@@ -150,6 +150,8 @@ def record_to_row(record: RunRecord) -> dict[str, Any]:
         "weight_bytes_non_embedding": mem.weight_bytes_non_embedding,
         "effective_bpw": mem.effective_bpw,
         "load_time_s": mem.load_time_s,
+        # vLLM: max-length requests its KV pool holds at once (< batch -> the rest queued)
+        "kv_max_concurrency": (record.engine_metadata.get("extra") or {}).get("kv_max_concurrency"),
         # power
         "power_avg_w": pwr.power_avg_w,
         "power_peak_w": pwr.power_peak_w,

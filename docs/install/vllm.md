@@ -18,10 +18,39 @@ with the repo installed editable from `/mnt/d/...`. Models are read from `/mnt/d
 | torch | 2.13.0+cu130 |
 | llmcompressor | 0.15.0 (compressed-tensors 0.20.1) |
 | flashinfer-python | 0.7.0.post1 |
-| gptqmodel | **not installed**: PyPI has source only; building needs a C compiler in the distro |
+| gptqmodel | 7.6.0, in its **own** venv `~/qb/.venv-gptq` (see below) |
 
 WSL2's default memory limit is half the host's RAM (15 GiB here). That is why the AWQ
 producer offloads to disk for Tiers B/C (see failures).
+
+**A C compiler is required** in the distro (`sudo apt install -y build-essential`):
+GPTQModel's `pypcre` dependency builds from source, and llm-compressor's final compression
+step JIT-builds a Triton kernel.
+
+### GPTQModel gets a separate venv (2026-11-01)
+
+Installed into `.venv-vllm`, GPTQModel 7.6.0 would downgrade numpy (2.3.5 → 2.2.6) and add
+`torchao` 0.18, which vLLM imports when it is present. To keep the serving environment
+exactly as measured, GPTQModel lives in `~/qb/.venv-gptq` with the same torch,
+transformers, accelerate, datasets, safetensors, tokenizers and triton versions as
+`.venv-vllm`:
+
+```bash
+uv venv --python 3.12 ~/qb/.venv-gptq
+uv pip freeze --python ~/qb/.venv-vllm/bin/python \
+  | grep -E '^(torch|transformers|accelerate|datasets|safetensors|tokenizers|triton)==' > ~/qb/gptq-pins.txt
+uv pip install --python ~/qb/.venv-gptq/bin/python -c ~/qb/gptq-pins.txt \
+  torch transformers accelerate datasets 'gptqmodel>=2.0.0'
+uv pip install --python ~/qb/.venv-gptq/bin/python -c ~/qb/gptq-pins.txt -e /mnt/d/<repo>
+```
+
+The same venv runs the GPTQ *quality* workers: vLLM cannot return log-probs on the
+reference's support, so quality is scored by Transformers on the same checkpoint
+(`scripts/wsl_vllm_runs.sh` sets `QUANTBENCH_PYTHON_VLLM` and `VLLM_BIN` for those two runs).
+Transformers 5.19 would route GPTQ through optimum, which is not installed, so the engine
+loads GPTQ with `GPTQModel.load(..., backend=BACKEND.GPTQ_TORCH)`. GPTQModel's default
+backend picks its Marlin kernel, and that kernel JIT-builds with ninja and `nvcc`, which
+this distro does not have (docs/failures.md).
 
 vLLM gets its own virtual environment. Its torch pin conflicts with the ExLlamaV3 and HF
 sets, which is why the engine dependency sets are separate files rather than extras of one

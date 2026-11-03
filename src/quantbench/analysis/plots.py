@@ -16,6 +16,7 @@ Every figure carries a caption stating N and the hardware, per §9.2.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -42,6 +43,10 @@ PALETTE = [
     "#D55E00",  # vermillion
     "#F0E442",  # yellow
     "#000000",  # black
+    "#882255",  # wine
+    "#44AA99",  # teal
+    "#999999",  # grey
+    "#117733",  # dark green
 ]
 
 #: KL estimator -> (line style, legend label). Never pooled on one line (methodology §2).
@@ -106,13 +111,20 @@ def caption(fig: Figure, text: str) -> None:
 
 
 def _place_caption(fig: Figure) -> None:
-    text = _CAPTIONS.pop(id(fig), None)
-    if text is None:
-        return
     fig.canvas.draw()
     renderer = fig.canvas.get_renderer()  # type: ignore[attr-defined]
     bottoms = [bb.y0 for ax in fig.axes if (bb := ax.get_tightbbox(renderer)) is not None]
     y_px = min(bottoms) if bottoms else 0.0
+    # a figure-level legend hangs just under the panels (tick labels included), and the
+    # caption goes under that
+    if fig.legends:
+        for legend in fig.legends:
+            legend.set_bbox_to_anchor((0.5, y_px / fig.bbox.height - 0.01), fig.transFigure)
+        fig.canvas.draw()
+        y_px = min([y_px, *(lg.get_window_extent(renderer).y0 for lg in fig.legends)])
+    text = _CAPTIONS.pop(id(fig), None)
+    if text is None:
+        return
     y = y_px / fig.bbox.height - 0.02
     fig.text(0.0, y, text, fontsize=8, va="top", ha="left", wrap=True, color="#444444")
 
@@ -136,12 +148,15 @@ def estimator_note(frame: pd.DataFrame) -> str:
 def hardware_note(frame: pd.DataFrame) -> str:
     gpus = sorted({str(g) for g in frame.get("gpu_name", pd.Series(dtype=str)).dropna().unique()})
     drivers = sorted({str(d) for d in frame.get("driver", pd.Series(dtype=str)).dropna().unique()})
-    wsl = bool(frame.get("is_wsl", pd.Series(dtype=bool)).fillna(False).any())
+    flags = frame.get("is_wsl", pd.Series(dtype=bool)).fillna(False).astype(bool)
     parts = [", ".join(gpus) or "hardware not recorded"]
     if drivers:
         parts.append(f"driver {', '.join(drivers)}")
-    if wsl:
+    if flags.all() and len(flags):
         parts.append("WSL2 (latency-noisy)")
+    elif flags.any():
+        wsl_engines = sorted({str(e) for e in frame.loc[flags.values, "engine"].dropna()})
+        parts.append(f"native Windows; {', '.join(wsl_engines)} in WSL2 (a separate session)")
     return " | ".join(parts)
 
 
@@ -153,6 +168,12 @@ def vram_note(frame: pd.DataFrame) -> str:
         return (
             "Peak is per-process GPU memory (Windows GPU Process Memory counters where NVML "
             "has none under WDDM), which exceeds the allocator figure."
+        )
+    if "device_wide" in modes and modes & {"per_process", "per_process_wddm"}:
+        return (
+            "Peak is per-process (Windows GPU Process Memory counters) for native runs; under "
+            "WSL2 there is no per-process accounting, so it is device-wide minus the pre-load "
+            "baseline."
         )
     if "device_wide" in modes:
         return (
@@ -214,12 +235,22 @@ def _skip(name: str, reason: str) -> FigureResult:
 
 
 def _color_map(values: list[str]) -> dict[str, str]:
-    return {v: PALETTE[i % len(PALETTE)] for i, v in enumerate(sorted(values))}
+    return {v: PALETTE[i % len(PALETTE)] for i, v in enumerate(sorted(set(values)))}
 
 
 # --------------------------------------------------------------------------------------
 # 1. headline Pareto — the README hero image
 # --------------------------------------------------------------------------------------
+
+
+def _variant_label(format_variant: object) -> str:
+    """Short point label: the GGUF type, else the format family (AWQ and GPTQ are both INT4)."""
+    fmt, _, variant = str(format_variant).partition(":")
+    if fmt == "gguf":
+        return variant
+    if fmt == "exl3":
+        return f"EXL3 {variant}"
+    return fmt.upper()
 
 
 def fig_headline_pareto(
@@ -228,52 +259,72 @@ def fig_headline_pareto(
     name = "01-headline-pareto"
     joined = stats.quality_vs_latency(frame, batch_size=1)
     joined = joined.dropna(subset=["kl_mean", "decode_tok_s_p50"]) if not joined.empty else joined
+    # one panel per model, like-for-like rows only: a frontier pooled across model sizes
+    # would only say that smaller models are faster
+    joined = stats.canonical_b1(joined)
     if joined.empty:
         return _skip(name, "no configuration has both a batch-1 latency run and a KL measurement")
 
-    front = stats.pareto_frontier(joined, x="kl_mean", y="decode_tok_s_p50")
+    models = sorted(joined["model"].astype(str).unique(), key=_model_order)
     colors = _color_map([str(e) for e in joined["engine"].unique()])
-    fig, ax = plt.subplots()
-    for row in joined.itertuples():
-        family = str(row.format_variant).split(":")[0]
-        vram = getattr(row, "vram_peak_attributed_mb", None)
-        ax.scatter(
-            _num(row.kl_mean),
-            _num(row.decode_tok_s_p50),
-            s=40 + (0.02 * vram if vram and pd.notna(vram) else 40),
-            c=colors[str(row.engine)],
-            marker=FORMAT_MARKERS.get(family, "o"),
-            edgecolors="white",
-            linewidths=0.6,
-            zorder=3,
-        )
-        ax.annotate(
-            str(row.format_variant).split(":")[-1],
-            (_num(row.kl_mean), _num(row.decode_tok_s_p50)),
-            textcoords="offset points",
-            xytext=(6, 4),
-            fontsize=7,
-            color="#333333",
-        )
-    edge = front[front["pareto"]].sort_values("kl_mean")
-    if len(edge) > 1:
-        ax.plot(
-            edge["kl_mean"], edge["decode_tok_s_p50"], color="#666666", lw=1.2, ls="--", zorder=2
-        )
-
-    ax.set_xscale("log")
-    ax.set_xlabel("KL divergence vs FP16 reference (nats/token, log scale — lower is better)")
-    ax.set_ylabel("decode throughput at batch 1 (tokens/s — higher is better)")
-    ax.set_title("Quality cost vs decode speed, batch 1")
+    fig, axes = plt.subplots(
+        1, len(models), figsize=(4.6 * len(models), 4.8), squeeze=False, sharex=True
+    )
+    for ax, model in zip(axes[0], models, strict=True):
+        sub = joined[joined["model"].astype(str) == model]
+        for row in sub.itertuples():
+            family = str(row.format_variant).split(":")[0]
+            weights = getattr(row, "vram_weights_mb", None)
+            ax.scatter(
+                _num(row.kl_mean),
+                _num(row.decode_tok_s_p50),
+                s=30 + (0.012 * weights if weights and pd.notna(weights) else 30),
+                c=colors[str(row.engine)],
+                marker=FORMAT_MARKERS.get(family, "o"),
+                edgecolors="white",
+                linewidths=0.6,
+                zorder=3,
+            )
+            ax.annotate(
+                _variant_label(row.format_variant),
+                (_num(row.kl_mean), _num(row.decode_tok_s_p50)),
+                textcoords="offset points",
+                xytext=(6, 4),
+                fontsize=7,
+                color="#333333",
+            )
+        front = stats.pareto_frontier(sub, x="kl_mean", y="decode_tok_s_p50")
+        edge = front[front["pareto"]].sort_values("kl_mean")
+        if len(edge) > 1:
+            ax.plot(
+                edge["kl_mean"],
+                edge["decode_tok_s_p50"],
+                color="#666666",
+                lw=1.2,
+                ls="--",
+                zorder=2,
+            )
+        prompt = sub["prompt_tokens"].dropna()
+        ax.set_title(f"{model}" + (f" — {int(prompt.iloc[0])}-token prompt" if len(prompt) else ""))
+        ax.set_xscale("log")
+        ax.set_xlabel("KL vs FP16 reference (nats/token, log)")
+    axes[0][0].set_ylabel("decode tok/s at batch 1 (higher is better)")
     handles = [Line2D([], [], marker="o", ls="", color=c, label=e) for e, c in colors.items()]
-    ax.legend(handles=handles, title="engine", loc="best")
+    axes[0][-1].legend(handles=handles, title="engine", loc="best")
+    fig.suptitle("Quality cost vs decode speed, batch 1", fontweight="bold")
     caption(
         fig,
-        f"N = {len(joined)} configurations. Marker size ∝ peak VRAM attributed to the run, "
-        f"shape = format family. Dashed line: Pareto frontier. {estimator_note(joined)} "
-        f"{hardware_note(frame)}.",
+        f"N = {len(joined)} configurations. Marker size ∝ weight memory, shape = format "
+        "family, dashed line = Pareto frontier within the model. Default KV cache; one prompt "
+        f"length per model. {estimator_note(joined)} {hardware_note(frame)}.",
     )
     return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(joined))
+
+
+def _model_order(model: str) -> float:
+    """Sort "Qwen3-4B" < "Qwen3-14B" by parameter count, not lexically."""
+    match = re.search(r"([0-9.]+)\s*[Bb]\b", model)
+    return float(match.group(1)) if match else float("inf")
 
 
 # --------------------------------------------------------------------------------------
@@ -341,8 +392,11 @@ def fig_ppl_vs_kl(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -
     data = frame.dropna(subset=[*needed, "ppl_reference"])
     if data.empty:
         return _skip(name, "no quantized rows with KL and a same-positions reference PPL")
-    data = data.assign(ppl_delta=data["ppl_wikitext2"] - data["ppl_reference"])
-    fig, ax = plt.subplots()
+    # percent, not absolute: the three models' reference PPLs differ by ~1.5x
+    data = data.assign(
+        ppl_delta=100.0 * (data["ppl_wikitext2"] - data["ppl_reference"]) / data["ppl_reference"]
+    )
+    fig, ax = plt.subplots(figsize=(8.0, 5.6))
     ax.axhline(0.0, color="#999999", lw=0.8)
     est = data.get("kl_estimator", pd.Series(index=data.index, dtype=str)).fillna("unknown")
     data = data.assign(estimator=est)
@@ -355,8 +409,11 @@ def fig_ppl_vs_kl(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -
             s=45,
             zorder=3,
         )
+        size = re.search(r"([0-9.]+[Bb])\b", str(row.model))
+        kv = str(getattr(row, "kv_cache_dtype", "") or "")
         ax.annotate(
-            str(row.format_variant),
+            f"{size.group(1) if size else row.model} {_variant_label(row.format_variant)}"
+            + ("" if kv in stats.DEFAULT_KV_DTYPES or not kv else f" kv={kv}"),
             (_num(row.kl_mean), _num(row.ppl_delta)),
             textcoords="offset points",
             xytext=(6, 4),
@@ -364,7 +421,7 @@ def fig_ppl_vs_kl(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -
         )
     ax.set_xscale("log")
     ax.set_xlabel("KL divergence vs FP16 (nats/token, log scale)")
-    ax.set_ylabel("perplexity delta vs FP16 reference (same scored positions)")
+    ax.set_ylabel("perplexity change vs FP16 reference, % (same scored positions)")
     ax.legend(
         handles=[
             Line2D([], [], marker="o", ls="", color=c, label=ESTIMATOR_STYLES.get(e, ("", e))[1])
@@ -395,77 +452,88 @@ def fig_vram_composition(
     name = "04-vram-composition"
     if "vram_weights_mb" not in frame.columns:
         return _skip(name, "records carry no VRAM columns")
-    data = frame[frame["workload_kind"] == "latency"] if "workload_kind" in frame else frame
-    data = data.dropna(subset=["vram_weights_mb"])
-    oom = frame[frame["status"] == "oom"] if "status" in frame else pd.DataFrame()
-    if data.empty and oom.empty:
-        return _skip(name, "no rows with measured VRAM and no recorded OOMs")
-
+    latency = frame[frame["workload_kind"] == "latency"] if "workload_kind" in frame else frame
+    latency = _at_batch(latency)
+    # each model at its heaviest batch-1 point: the longest prompt it was timed at. One panel
+    # per model, every KV variant kept (KV is the point of the comparison), backend sweeps not
+    ok = latency[latency["status"] == "ok"].dropna(subset=["vram_weights_mb"])
+    if ok.empty:
+        return _skip(name, "no rows with measured VRAM")
+    longest = ok.groupby("model")["prompt_tokens"].max()
+    at_point = latency[latency["prompt_tokens"] == latency["model"].map(longest)]
+    if "attention_backend" in at_point.columns:
+        backend = at_point["attention_backend"].fillna("auto")
+        usual = backend.groupby([at_point["model"], at_point["format_variant"]]).transform(
+            lambda b: b.value_counts().index[0]
+        )
+        at_point = at_point[backend == usual]
+    data = at_point[at_point["status"] == "ok"].dropna(subset=["vram_weights_mb"])
+    oom = at_point[at_point["status"] == "oom"]
     peak_col = (
         "vram_peak_attributed_mb"
         if "vram_peak_attributed_mb" in data.columns
         else "vram_peak_nvsmi_mb"
     )
-    data = data.sort_values(peak_col, na_position="first")
-    labels = [
-        f"{r.format_variant}\n{r.engine} b{r.batch_size}/ctx{r.prompt_tokens}"
-        for r in data.itertuples()
-    ]
-    weights = data["vram_weights_mb"].fillna(0.0)
-    kv = data.get("vram_kv_mb", pd.Series([0.0] * len(data), index=data.index)).fillna(0.0)
-    peak = data.get(peak_col, pd.Series([float("nan")] * len(data), index=data.index))
-    other = (peak.fillna(weights + kv) - weights - kv).clip(lower=0.0)
-
-    fig, ax = plt.subplots(figsize=(max(8.0, 0.6 * (len(data) + len(oom))), 5.0))
-    x = range(len(data))
-    ax.bar(x, weights, color=PALETTE[0], label="weights")
-    ax.bar(x, kv, bottom=weights, color=PALETTE[1], label="KV cache")
-    ax.bar(x, other, bottom=weights + kv, color=PALETTE[2], label="activations + allocator")
-    for offset, row in enumerate(oom.itertuples()):
-        ax.bar(
-            len(data) + offset,
-            ceiling_mb * 1.1,
-            color="none",
-            edgecolor=PALETTE[5],
-            hatch="//",
-            label="OOM" if offset == 0 else None,
-        )
-        labels.append(f"{row.format_variant}\n{row.engine} b{row.batch_size} (OOM)")
-    ax.axhline(ceiling_mb, color="#CC0000", lw=1.0, ls="--")
-    ax.text(
-        0,
+    models = sorted(longest.index.astype(str), key=_model_order)
+    counts = [max(1, int((data["model"] == m).sum() + (oom["model"] == m).sum())) for m in models]
+    fig, axes = plt.subplots(
+        1,
+        len(models),
+        figsize=(1.6 + 0.55 * sum(counts), 5.2),
+        squeeze=False,
+        sharey=True,
+        gridspec_kw={"width_ratios": counts},
+    )
+    for ax, model in zip(axes[0], models, strict=True):
+        sub = data[data["model"] == model].sort_values(peak_col)
+        labels = [
+            f"{r.format_variant} ({r.engine})"
+            + (
+                f"\nkv={r.kv_cache_dtype}"
+                if r.kv_cache_dtype not in stats.DEFAULT_KV_DTYPES
+                else ""
+            )
+            for r in sub.itertuples()
+        ]
+        weights = sub["vram_weights_mb"].fillna(0.0)
+        kv = sub.get("vram_kv_mb", pd.Series(0.0, index=sub.index)).fillna(0.0)
+        peak = sub[peak_col]
+        other = (peak.fillna(weights + kv) - weights - kv).clip(lower=0.0)
+        x = list(range(len(sub)))
+        ax.bar(x, weights, color=PALETTE[0], label="weights")
+        ax.bar(x, kv, bottom=weights, color=PALETTE[1], label="KV cache")
+        ax.bar(x, other, bottom=weights + kv, color=PALETTE[2], label="activations + allocator")
+        sub_oom = oom[oom["model"] == model]
+        for offset, row in enumerate(sub_oom.itertuples()):
+            ax.bar(
+                len(sub) + offset,
+                ceiling_mb,
+                color="none",
+                edgecolor=PALETTE[5],
+                hatch="//",
+                label="OOM",
+            )
+            labels.append(f"{row.format_variant} ({row.engine})\nOOM")
+        ax.axhline(ceiling_mb, color="#CC0000", lw=1.0, ls="--")
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=55, ha="right", fontsize=7)
+        ax.set_title(f"{model}, b1 × {int(longest[model])} tokens", fontsize=9)
+    axes[0][0].set_ylabel("VRAM (MiB)")
+    axes[0][0].text(
+        -0.4,
         ceiling_mb,
-        f"  {ceiling_mb / 1024:.1f} GiB card total",
+        f"{ceiling_mb / 1024:.1f} GiB card",
         color="#CC0000",
-        fontsize=8,
+        fontsize=7,
         va="bottom",
     )
-    baseline = data.get("vram_baseline_nvsmi_mb", pd.Series(dtype=float)).dropna()
-    if not baseline.empty and "device_wide" in set(
-        data.get("vram_accounting", pd.Series()).dropna()
-    ):
-        # Other processes (desktop compositor, browser) already hold this much of the card,
-        # so on this host the practical ceiling for a run is lower than the card total.
-        available = ceiling_mb - float(baseline.median())
-        ax.axhline(available, color="#CC0000", lw=0.8, ls=":")
-        ax.text(
-            0,
-            available,
-            f"  {available / 1024:.1f} GiB available on this host (median baseline "
-            f"{float(baseline.median()) / 1024:.1f} GiB in use by other processes)",
-            color="#CC0000",
-            fontsize=8,
-            va="bottom",
-        )
-    ax.set_xticks(range(len(labels)))
-    ax.set_xticklabels(labels, rotation=60, ha="right", fontsize=7)
-    ax.set_ylabel("VRAM (MiB)")
-    ax.set_title("Where the 16 GB goes")
-    ax.legend()
+    _shared_legend(fig, list(axes[0]))
+    fig.suptitle("Where the 16 GB goes, at each model's longest batch-1 context", fontweight="bold")
     caption(
         fig,
         f"N = {len(data)} measured configurations plus {len(oom)} recorded OOMs (hatched). "
-        f"{vram_note(data)} {hardware_note(frame)}.",
+        "vLLM's bar is its up-front reservation (weights + a KV pool sized to 0.92 of the "
+        f"card), not what the request needed. {vram_note(data)} {hardware_note(frame)}.",
     )
     return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(data))
 
@@ -475,6 +543,61 @@ def fig_vram_composition(
 # --------------------------------------------------------------------------------------
 
 
+def _like_for_like(frame: pd.DataFrame) -> pd.DataFrame:
+    """Successful latency rows on each configuration's default KV cache and attention backend.
+
+    The KV and attention-backend sweeps are ablations with their own comparisons; drawn on
+    the same line as the main runs they would zigzag between unrelated points. "Default"
+    backend = the one most of that configuration's runs used.
+    """
+    data = frame
+    if "status" in data.columns:
+        data = data[data["status"] == "ok"]
+    if "workload_kind" in data.columns:
+        data = data[data["workload_kind"] == "latency"]
+    if "kv_cache_dtype" in data.columns:
+        data = data[data["kv_cache_dtype"].fillna("f16").isin(stats.DEFAULT_KV_DTYPES)]
+    if "attention_backend" in data.columns and not data.empty:
+        backend = data["attention_backend"].fillna("auto")
+        keys = ["model", "format_variant", "engine"]
+        usual = backend.groupby([data[k] for k in keys]).transform(
+            lambda b: b.value_counts().index[0]
+        )
+        data = data[backend == usual]
+    return data
+
+
+def _series_colors(data: pd.DataFrame) -> dict[str, str]:
+    return _color_map([f"{r.format_variant} ({r.engine})" for r in data.itertuples()])
+
+
+def _facet(n: int, width: float = 4.6, height: float = 4.0) -> tuple[Figure, list[Any]]:
+    """Up to three panels per row; unused cells of the last row are hidden."""
+    ncols = min(n, 3)
+    nrows = -(-n // ncols)
+    fig, axes = plt.subplots(nrows, ncols, figsize=(width * ncols, height * nrows), squeeze=False)
+    flat = [ax for row in axes for ax in row]
+    for ax in flat[n:]:
+        ax.set_visible(False)
+    fig.subplots_adjust(top=1 - 0.7 / (height * nrows))  # headroom for the suptitle
+    return fig, flat[:n]
+
+
+def _shared_legend(fig: Figure, axes: list[Any]) -> None:
+    """One legend for the whole figure, below the panels, each series listed once."""
+    handles, labels = [], []
+    for ax in axes:
+        for h, lab in zip(*ax.get_legend_handles_labels(), strict=True):
+            if lab not in labels:
+                handles.append(h)
+                labels.append(lab)
+    # anchored under the panels by save(), once their real extents are known
+    fig.legend(
+        handles, labels, fontsize=7, loc="upper center", ncol=min(len(labels), 4), frameon=False
+    )
+    fig.subplots_adjust(hspace=0.45)
+
+
 def fig_throughput_vs_batch(
     frame: pd.DataFrame, out_dir: Path, watermark: bool = False
 ) -> FigureResult:
@@ -482,57 +605,94 @@ def fig_throughput_vs_batch(
     col = "throughput_tok_s_total_p50"
     if col not in frame.columns:
         return _skip(name, "no aggregate throughput column")
-    data = frame.dropna(subset=[col, "batch_size"])
-    if data.empty or data["batch_size"].nunique() < 2:
-        return _skip(name, "need at least two batch sizes")
-    colors = _color_map([str(f) for f in data["format_variant"].unique()])
-    fig, ax = plt.subplots()
-    for key, group in data.groupby(["format_variant", "engine"]):
-        group = group.sort_values("batch_size")
-        ax.plot(
-            group["batch_size"],
-            group[col],
-            marker="o",
-            color=colors[str(key[0])],
-            label=f"{key[0]} ({key[1]})",
-        )
-    ax.set_xscale("log", base=2)
-    ax.set_xlabel("batch size (log scale)")
-    ax.set_ylabel("aggregate generated tokens/s")
-    ax.set_title("Where batched INT4 kernels overtake GGUF (H3)")
-    ax.legend(fontsize=8)
-    caption(fig, f"N = {len(data)} runs. {hardware_note(frame)}.")
-    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(data))
+    data = _like_for_like(frame).dropna(subset=[col, "batch_size", "prompt_tokens"])
+    # a panel per (model, prompt length) that was swept over at least two batch sizes
+    panels = [
+        (model, int(prompt))
+        for (model, prompt), g in data.groupby(["model", "prompt_tokens"])
+        if g["batch_size"].nunique() >= 2
+    ]
+    panels.sort(key=lambda mp: (_model_order(str(mp[0])), mp[1]))
+    if not panels:
+        return _skip(name, "need at least two batch sizes at one model and prompt length")
+    colors = _series_colors(data)
+    fig, axes = _facet(len(panels))
+    n = 0
+    for ax, (model, prompt) in zip(axes, panels, strict=True):
+        sub = data[(data["model"] == model) & (data["prompt_tokens"] == prompt)]
+        n += len(sub)
+        for (variant, engine), group in sub.groupby(["format_variant", "engine"]):
+            group = group.sort_values("batch_size")
+            label = f"{variant} ({engine})"
+            ax.plot(
+                group["batch_size"],
+                group[col],
+                marker=FORMAT_MARKERS.get(str(variant).split(":")[0], "o"),
+                color=colors[label],
+                label=label,
+            )
+        ax.set_xscale("log", base=2)
+        ax.set_xlabel("batch size (log scale)")
+        ax.set_ylabel("aggregate generated tokens/s")
+        ax.set_title(f"{model}, {prompt}-token prompt")
+    _shared_legend(fig, axes)
+    fig.suptitle("Where batched INT4 kernels overtake GGUF (H3)", fontweight="bold")
+    queued = ""
+    if "kv_max_concurrency" in data.columns:
+        q = data[pd.to_numeric(data["kv_max_concurrency"], errors="coerce") < data["batch_size"]]
+        if not q.empty:
+            shapes = sorted(
+                {f"b{int(r.batch_size)}×{int(r.prompt_tokens)}" for r in q.itertuples()}
+            )
+            queued = (
+                f" vLLM at {', '.join(shapes)} ran only part of the batch at once (its KV pool "
+                "queued the rest), so those points are not fully concurrent."
+            )
+    caption(
+        fig,
+        f"N = {n} runs, default KV cache and attention backend. Generated tokens per second "
+        "across the whole batch (median). A configuration absent at a batch size did not fit "
+        f"there (OOM ledger in docs/failures.md).{queued} {hardware_note(frame)}.",
+    )
+    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=n)
 
 
 def fig_ttft_vs_prompt(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -> FigureResult:
     name = "06-ttft-vs-prompt-length"
     if "ttft_ms_p50" not in frame.columns:
         return _skip(name, "no TTFT column")
-    data = _at_batch(frame.dropna(subset=["ttft_ms_p50", "prompt_tokens"]))
-    if data.empty or data["prompt_tokens"].nunique() < 2:
+    data = _at_batch(_like_for_like(frame).dropna(subset=["ttft_ms_p50", "prompt_tokens"]))
+    models = [m for m, g in data.groupby("model") if g["prompt_tokens"].nunique() >= 2]
+    models.sort(key=lambda m: _model_order(str(m)))
+    if not models:
         return _skip(name, "need at least two prompt lengths at batch 1")
-    colors = _color_map([str(f) for f in data["format_variant"].unique()])
-    fig, ax = plt.subplots()
-    for key, group in data.groupby(["format_variant", "engine"]):
-        group = group.sort_values("prompt_tokens")
-        ax.errorbar(
-            group["prompt_tokens"],
-            group["ttft_ms_p50"],
-            yerr=group.get("ttft_ms_iqr", pd.Series(0.0, index=group.index)).fillna(0.0) / 2.0,
-            marker="o",
-            capsize=3,
-            color=colors[str(key[0])],
-            label=f"{key[0]} ({key[1]})",
-        )
-    ax.set_xscale("log", base=2)
-    ax.set_yscale("log")
-    ax.set_xlabel("prompt tokens (log scale)")
-    ax.set_ylabel("TTFT (ms, log scale) — median, IQR whiskers")
-    ax.set_title("Prefill scaling at batch 1")
-    ax.legend(fontsize=8)
-    caption(fig, f"N = {len(data)} runs. {hardware_note(frame)}.")
-    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(data))
+    colors = _series_colors(data)
+    fig, axes = _facet(len(models))
+    n = 0
+    for ax, model in zip(axes, models, strict=True):
+        sub = data[data["model"] == model]
+        n += len(sub)
+        for (variant, engine), group in sub.groupby(["format_variant", "engine"]):
+            group = group.sort_values("prompt_tokens")
+            label = f"{variant} ({engine})"
+            ax.errorbar(
+                group["prompt_tokens"],
+                group["ttft_ms_p50"],
+                yerr=group.get("ttft_ms_iqr", pd.Series(0.0, index=group.index)).fillna(0.0) / 2.0,
+                marker=FORMAT_MARKERS.get(str(variant).split(":")[0], "o"),
+                capsize=3,
+                color=colors[label],
+                label=label,
+            )
+        ax.set_xscale("log", base=2)
+        ax.set_yscale("log")
+        ax.set_xlabel("prompt tokens (log scale)")
+        ax.set_title(str(model))
+    axes[0].set_ylabel("TTFT (ms, log scale), median with IQR whiskers")
+    _shared_legend(fig, axes)
+    fig.suptitle("Prefill scaling at batch 1", fontweight="bold")
+    caption(fig, f"N = {n} runs. {hardware_note(frame)}.")
+    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=n)
 
 
 # --------------------------------------------------------------------------------------
@@ -547,26 +707,32 @@ def fig_itl_distribution(
     cols = ["itl_ms_p50", "itl_ms_p90", "itl_ms_p95", "itl_ms_p99"]
     if not set(cols).issubset(frame.columns):
         return _skip(name, "records carry no ITL percentiles")
-    data = _at_batch(frame).dropna(subset=cols)
+    data = _at_batch(_like_for_like(frame)).dropna(subset=cols)
     if data.empty:
         return _skip(name, "no batch-1 runs with ITL percentiles")
+    # one prompt length per model (the shortest), so every line in a panel is the same work
+    data = data[data["prompt_tokens"] == data.groupby("model")["prompt_tokens"].transform("min")]
+    models = sorted(data["model"].astype(str).unique(), key=_model_order)
     quantiles = [50, 90, 95, 99]
-    colors = _color_map([str(f) for f in data["format_variant"].unique()])
-    fig, ax = plt.subplots()
-    for row in data.itertuples():
-        values = [_num(getattr(row, c)) for c in cols]
-        ax.plot(
-            values,
-            quantiles,
-            marker="o",
-            color=colors[str(row.format_variant)],
-            label=f"{row.format_variant!s} ({row.engine!s})",
-        )
-    ax.set_xlabel("inter-token latency (ms)")
-    ax.set_ylabel("percentile")
-    ax.set_yticks(quantiles)
-    ax.set_title("ITL tail at batch 1 — the mean hides this")
-    ax.legend(fontsize=8)
+    colors = _series_colors(data)
+    fig, axes = _facet(len(models))
+    for ax, model in zip(axes, models, strict=True):
+        sub = data[data["model"].astype(str) == model]
+        for row in sub.itertuples():
+            label = f"{row.format_variant!s} ({row.engine!s})"
+            ax.plot(
+                [_num(getattr(row, c)) for c in cols],
+                quantiles,
+                marker=FORMAT_MARKERS.get(str(row.format_variant).split(":")[0], "o"),
+                color=colors[label],
+                label=label,
+            )
+        ax.set_xlabel("inter-token latency (ms)")
+        ax.set_yticks(quantiles)
+        ax.set_title(f"{model}, {int(sub['prompt_tokens'].iloc[0])}-token prompt")
+    axes[0].set_ylabel("percentile")
+    _shared_legend(fig, axes)
+    fig.suptitle("ITL tail at batch 1 (the mean hides this)", fontweight="bold")
     caption(
         fig,
         f"N = {len(data)} runs. Quantile plot built from recorded p50/p90/p95/p99; the full "
@@ -584,31 +750,68 @@ def fig_context_cliff(frame: pd.DataFrame, out_dir: Path, watermark: bool = Fals
     name = "08-context-cliff"
     if "prompt_tokens" not in frame.columns or "status" not in frame.columns:
         return _skip(name, "records lack prompt length or status")
-    ok = frame.loc[frame["status"] == "ok"]
-    if "workload_kind" in ok.columns:
-        ok = ok.loc[ok["workload_kind"] == "latency"]  # quality runs say nothing about context
-    ok = _at_batch(ok)
-    if ok.empty:
+    runs = frame
+    if "workload_kind" in runs.columns:
+        runs = runs.loc[runs["workload_kind"] == "latency"]  # quality runs say nothing here
+    runs = _at_batch(runs)
+    runs = runs[runs["status"].isin(["ok", "oom"])]
+    if runs.empty or not (runs["status"] == "ok").any():
         return _skip(name, "no successful batch-1 runs")
-    grouped = (
-        ok.groupby(["format_variant", "kv_cache_dtype"], dropna=False)["prompt_tokens"]
-        .max()
-        .reset_index()
+    keys = ["model", "format_variant", "engine", "kv_cache_dtype"]
+    rows = []
+    for key, group in runs.groupby(keys, dropna=False):
+        fit = group.loc[group["status"] == "ok", "prompt_tokens"]
+        if fit.empty:
+            continue
+        largest = int(fit.max())
+        failed = group.loc[(group["status"] == "oom") & (group["prompt_tokens"] > largest)]
+        rows.append(
+            {
+                **dict(zip(keys, key, strict=True)),
+                "fit": largest,
+                "oom_at": int(failed["prompt_tokens"].min()) if not failed.empty else None,
+            }
+        )
+    table = pd.DataFrame(rows)
+    models = sorted(table["model"].astype(str).unique(), key=_model_order)
+    heights = [max(1, (table["model"].astype(str) == m).sum()) for m in models]
+    fig, axes = plt.subplots(
+        len(models),
+        1,
+        figsize=(8.0, 1.2 + 0.32 * sum(heights)),
+        squeeze=False,
+        sharex=True,
+        gridspec_kw={"height_ratios": heights},
     )
-    if grouped.empty:
-        return _skip(name, "no context data")
-    fig, ax = plt.subplots(figsize=(8.0, max(4.0, 0.4 * len(grouped))))
-    labels = [f"{r.format_variant} / kv={r.kv_cache_dtype}" for r in grouped.itertuples()]
-    ax.barh(labels, grouped["prompt_tokens"], color=PALETTE[0])
-    ax.set_xscale("log", base=2)
-    ax.set_xlabel("maximum context that ran without OOM (prompt tokens, log scale)")
-    ax.set_title("Context cliff at batch 1, with and without KV quantization (H4)")
+    for ax, model in zip(axes[:, 0], models, strict=True):
+        sub = table[table["model"].astype(str) == model].sort_values(["fit", "format_variant"])
+        labels = [
+            f"{r.format_variant} ({r.engine}), kv={r.kv_cache_dtype}" for r in sub.itertuples()
+        ]
+        ax.barh(labels, sub["fit"], color=PALETTE[0], label="largest tested context that fit")
+        for i, r in enumerate(sub.itertuples()):
+            if pd.notna(r.oom_at):
+                ax.scatter(r.oom_at, i, marker="x", color=PALETTE[5], s=40, zorder=3)
+        ax.set_title(str(model), fontsize=9, loc="left")
+        ax.tick_params(axis="y", labelsize=7)
+        ax.set_xscale("log", base=2)
+    axes[-1, 0].set_xlabel("prompt tokens at batch 1 (log scale)")
+    handles = [
+        Line2D([], [], color=PALETTE[0], lw=6, label="largest tested context that fit"),
+        Line2D([], [], color=PALETTE[5], marker="x", ls="", label="next tested context: OOM"),
+    ]
+    axes[0, 0].legend(handles=handles, fontsize=7, loc="lower right")
+    fig.suptitle(
+        "Context cliff at batch 1, with and without KV quantization (H4)", fontweight="bold"
+    )
     caption(
         fig,
-        f"N = {len(ok)} successful runs. Bars show the largest *tested* context that fit, "
-        f"not a theoretical maximum. {hardware_note(frame)}.",
+        f"N = {len(runs)} batch-1 latency runs. A bar without a cross was not tested at a longer "
+        "context, so it marks the end of the sweep, not a limit. vLLM's limit is its KV pool "
+        "after a fixed 0.92 reservation. "
+        f"{hardware_note(frame)}.",
     )
-    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(grouped))
+    return FigureResult(name=name, paths=save(fig, out_dir, name, watermark), n=len(table))
 
 
 def fig_efficiency(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -> FigureResult:
@@ -701,8 +904,17 @@ def fig_imatrix_ablation(
     if "imatrix" not in frame.columns or "kl_mean" not in frame.columns:
         return _skip(name, "no imatrix flag or KL column")
     data = frame.dropna(subset=["kl_mean"])
+    # pair on the quant level: the imatrix artifact is its own variant ("Q4_K_M-imat"), and
+    # only like-for-like KL (same estimator, default KV cache) is comparable
+    data = data.assign(level=data["variant"].astype(str).str.removesuffix("-imat"))
+    if "kv_cache_dtype" in data.columns:
+        data = data[data["kv_cache_dtype"].fillna("f16").isin(["f16", "fp16", "bf16", "auto"])]
+    if "kl_estimator" not in data.columns:
+        data = data.assign(kl_estimator="unknown")
     pairs: list[tuple[str, float, float]] = []
-    for (model, variant), group in data.groupby(["model", "variant"]):
+    for (model, variant, _est), group in data.groupby(
+        ["model", "level", data["kl_estimator"].fillna("unknown")]
+    ):
         with_im = group[group["imatrix"].fillna(False).astype(bool)]["kl_mean"]
         without = group[~group["imatrix"].fillna(False).astype(bool)]["kl_mean"]
         if not with_im.empty and not without.empty:

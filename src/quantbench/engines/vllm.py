@@ -78,6 +78,13 @@ _KERNEL_RE = re.compile(
     r"(?:Using|Selected) ([A-Za-z0-9_]*[Mm]arlin[A-Za-z0-9_]*)"
 )
 _QUANT_RE = re.compile(r"quantization=([A-Za-z0-9_\-]+)")
+# vLLM reserves --gpu-memory-utilization of the card up front, so a device delta across
+# load is weights + the whole KV pool; its own log gives the split
+_WEIGHTS_RE = re.compile(r"Model loading took ([0-9.]+) GiB")
+_KV_RE = re.compile(r"Available KV cache memory: ([0-9.]+) GiB")
+# how many max-length requests that pool holds at once; below the batch size, vLLM queues
+# the rest instead of failing, so "ok" no longer means the whole batch ran concurrently
+_CONCURRENCY_RE = re.compile(r"Maximum concurrency for [0-9,]+ tokens per request: ([0-9.]+)x")
 
 
 class VllmEngine(BaseEngine):
@@ -164,6 +171,12 @@ class VllmEngine(BaseEngine):
         env: dict[str, str] = {}
         backend = ATTENTION_BACKENDS.get((spec.engine.attention_backend or "auto").lower())
         env["VLLM_LOGGING_LEVEL"] = os.environ.get("VLLM_LOGGING_LEVEL", "INFO")
+        # FlashInfer's top-k/top-p sampler JIT-compiles with nvcc at warmup; this WSL2 env
+        # has neither nvcc nor flashinfer-cubin, so the server would die before serving.
+        # Every workload here is greedy (temperature 0), where the sampler is an argmax
+        # either way; the PyTorch sampler is used and recorded.
+        env["VLLM_USE_FLASHINFER_SAMPLER"] = os.environ.get("VLLM_USE_FLASHINFER_SAMPLER", "0")
+        self._meta["flashinfer_sampler"] = env["VLLM_USE_FLASHINFER_SAMPLER"] == "1"
 
         log_path = logs_dir() / f"vllm-{spec.run_id}.log"
         self.server = ManagedServer(
@@ -197,11 +210,25 @@ class VllmEngine(BaseEngine):
                 f"vLLM was asked for attention backend {backend} but used {resolved[-1]}"
             )
         self._meta["kv_cache_dtype"] = spec.engine.kv_cache_dtype or "auto"
+        weights = _WEIGHTS_RE.findall(log_text)
+        kv = _KV_RE.findall(log_text)
+        warnings: list[str] = []
+        if conc := _CONCURRENCY_RE.findall(log_text):
+            self._meta["kv_max_concurrency"] = float(conc[-1])
+            if float(conc[-1]) < spec.workload.batch_size:
+                warnings.append(
+                    f"vLLM's KV pool holds {float(conc[-1]):.2f} max-length requests, below "
+                    f"batch {spec.workload.batch_size}: the scheduler queued the rest, so the "
+                    "batch did not run fully concurrent"
+                )
         self._loaded = True
         return LoadReport(
             load_time_s=load_time,
-            vram_weights_mb=None,  # measured by the worker as an NVML delta across load
+            vram_weights_mb=float(weights[-1]) * 1024 if weights else None,
+            # the KV *pool* vLLM reserved, not what the workload used
+            kv_cache_mb_reported=float(kv[-1]) * 1024 if kv else None,
             extra={"server_pid": self.server.pid, "port": port, "log": str(log_path)},
+            warnings=warnings,
         )
 
     def teardown(self) -> None:
@@ -345,13 +372,14 @@ class VllmEngine(BaseEngine):
     # -- metadata ----------------------------------------------------------------------
 
     def describe(self) -> EngineMetadata:
-        version = None
-        if self.server is not None:
-            try:
-                info = post_json(self.server.base_url + "/version", {}, timeout=10)
-                version = info.get("version")
-            except Exception:
-                version = None
+        # the worker runs under the vLLM env's interpreter, so the installed distribution is
+        # the server's (``/version`` is GET-only, and post_json would always miss it)
+        try:
+            from importlib.metadata import version as dist_version
+
+            version = dist_version("vllm")
+        except Exception:
+            version = None
         return EngineMetadata(
             name=self.name,
             version=version or os.environ.get("VLLM_VERSION"),
@@ -362,7 +390,12 @@ class VllmEngine(BaseEngine):
             kernels=list(self._meta.get("kernels", [])),
             extra={
                 k: self._meta[k]
-                for k in ("quantization", "attention_backend_requested")
+                for k in (
+                    "quantization",
+                    "attention_backend_requested",
+                    "flashinfer_sampler",
+                    "kv_max_concurrency",
+                )
                 if k in self._meta
             },
         )

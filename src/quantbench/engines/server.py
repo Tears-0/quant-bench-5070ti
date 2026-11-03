@@ -39,6 +39,9 @@ OOM_MARKERS = (
     "failed to allocate",
     "torch.outofmemoryerror",
     "no available memory for the cache blocks",
+    # vLLM's startup check: one max-length request needs more KV than fits beside the
+    # weights. It refuses rather than letting CUDA fail, but it is the same capacity limit
+    "larger than the available kv cache memory",
 )
 
 BUILD_MARKERS = (

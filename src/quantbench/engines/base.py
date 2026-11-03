@@ -56,6 +56,7 @@ class LoadReport(Report):
     weight_file_bytes: int | None = None
     kv_cache_mb_reported: float | None = None
     extra: dict[str, Any] = Field(default_factory=dict)
+    warnings: list[str] = Field(default_factory=list)
 
 
 class SequenceTiming(Report):

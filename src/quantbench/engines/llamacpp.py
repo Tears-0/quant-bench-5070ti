@@ -287,6 +287,7 @@ class LlamaCppEngine(BaseEngine):
             artifact = Path(str(spec.quant.artifact_path))
             self._model_path = artifact
             self._meta["attention_backend"] = spec.engine.attention_backend or "auto"
+            self._meta["kv_cache_dtype"] = (spec.engine.kv_cache_dtype or "f16").lower()
             self._loaded = True
             return LoadReport(
                 load_time_s=0.0,
@@ -459,6 +460,11 @@ class LlamaCppEngine(BaseEngine):
             if "nofa" in backend
             else "auto",
         ]
+        # the candidate's KV-cache dtype applies to scoring too: without it a q8_0/q4_0 KV
+        # quality run silently measures the f16 cache. The F16 base keeps the default
+        kv = (spec.engine.kv_cache_dtype or "f16").lower()
+        if kv != "f16" and not writing_base:
+            cmd += ["-ctk", kv, "-ctv", kv]
         if kl_base := tokens.get("kl_base"):
             cmd += ["--kl-divergence-base", str(kl_base), "--kl-divergence"]
         elif out_base := tokens.get("write_kl_base"):

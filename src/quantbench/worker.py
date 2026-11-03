@@ -25,7 +25,7 @@ from typing import Any
 import numpy as np
 
 from quantbench.checkpoint import artifact_weight_bytes
-from quantbench.config import load_eval, load_model
+from quantbench.config import load_eval, load_format, load_model
 from quantbench.engines.base import (
     BaseEngine,
     EngineOOM,
@@ -74,6 +74,9 @@ class Worker:
         self.record.environment_hash = self.record.environment.hash()
         self.sampler = NvmlSampler(hz=spec.protocol.sample_hz)
         self.engine: BaseEngine | None = None
+        # the spec the engine is driven with; differs from ``spec`` only when quality is
+        # routed to the format's scoring engine (the record keeps the run's own spec)
+        self.engine_spec = spec
 
     # -- main ---------------------------------------------------------------------------
 
@@ -83,6 +86,8 @@ class Worker:
             self.engine = load_engine(self.spec.engine.name)
             pf = self.engine.preflight(self.spec)
             self.record.warnings.extend(pf.warnings)
+            if pf.ok and self.spec.workload.kind == "quality" and not pf.can_score:
+                pf = self._route_scoring()
             if not pf.ok:
                 self.record.status = RunStatus.engine_unsupported
                 self.record.error = pf.reason
@@ -97,11 +102,12 @@ class Worker:
                 )
 
             baseline = self._poll_mb()
-            load_report = self.engine.load(self.spec)
+            load_report = self.engine.load(self.engine_spec)
             if pid := load_report.extra.get("server_pid"):
                 self.sampler.track_pid(int(pid))
                 time.sleep(0.5)  # let the sampler see the server's allocation
             after_load = self._poll_mb()
+            self.record.warnings.extend(load_report.warnings)
 
             self.record.engine_metadata = self.engine.describe().model_dump(mode="json")
             self.record.memory = MemoryRecord(
@@ -183,6 +189,46 @@ class Worker:
             window_start, window_end, sum(it.generated_tokens for it in iterations)
         )
 
+    def _route_scoring(self) -> Any:
+        """Hand a quality run to the format's scoring engine (§7.2).
+
+        A serving engine that cannot return log-probs on the reference's support (vLLM) does
+        not score; the same checkpoint is loaded by ``FormatConfig.scoring_engine`` instead.
+        The record keeps this run's spec, and ``scored_by_engine`` names who scored it.
+        """
+        assert self.engine is not None
+        route = load_format(self.spec.quant.format).scoring_engine
+        if not route or route == self.spec.engine.name:
+            raise EngineUnsupported(
+                f"{self.spec.engine.name} cannot score {self.spec.quant.format} and the "
+                "format names no scoring engine"
+            )
+        self.engine_spec = self.spec.model_copy(
+            update={
+                "engine": self.spec.engine.model_copy(
+                    update={
+                        "name": route,
+                        "version": None,
+                        "commit": None,
+                        # the serving engine's backend/KV names mean nothing to the scorer
+                        "attention_backend": None,
+                        "kv_cache_dtype": None,
+                        "flags": [],
+                        "extra": {},
+                    }
+                )
+            }
+        )
+        self.record.warnings.append(
+            f"quality scored by {route}: {self.spec.engine.name} cannot return log-probs on "
+            "the reference's top-k support, so the format's scoring engine loaded the same "
+            "checkpoint"
+        )
+        self.engine = load_engine(route)
+        pf = self.engine.preflight(self.engine_spec)
+        self.record.warnings.extend(pf.warnings)
+        return pf
+
     def _run_quality(self) -> None:
         """Score this configuration against its FP16 reference (§5.2)."""
         assert self.engine is not None
@@ -261,7 +307,7 @@ class Worker:
             "eval_stream_sha": stream.sha,
             "ref_topk_ids": ref_artifact.topk_ids if ref_artifact is not None else None,
         }
-        score = self.engine.score(tokens, spec)
+        score = self.engine.score(tokens, self.engine_spec)
 
         record = QualityRecord(
             reference_id=key.reference_id,

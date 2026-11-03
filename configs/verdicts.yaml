@@ -1,0 +1,7 @@
+# Hypothesis verdicts: written judgments, not computed (§0.1). `quantbench report` shows each
+# one only where the evidence column says the data it rests on is present. The argument and
+# the numbers behind each verdict are in docs/findings.md.
+H1: "first half supported (Q5_K_M cuts KL ~3x for +16% weights); inversion not seen at <= 8B, appears at 14B / 32K"
+H2: "supported: equal PPL hides 1.75-31x KL gaps; KL-PPL rank correlation only 0.62 in llama-perplexity"
+H3: "supported at short prompts (vLLM INT4 up to 1.55x batched); fades by 2K-8K prompts; batch 1 ties (Q4_K_M) or loses to IQ4_XS"
+H4: "supported for q8_0 KV (~130x less KL per GiB than a weight step); not for q4_0 KV (about par); 8B Q4_K_M only"
