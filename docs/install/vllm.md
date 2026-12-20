@@ -18,6 +18,7 @@ with the repo installed editable from `/mnt/d/...`. Models are read from `/mnt/d
 | torch | 2.13.0+cu130 |
 | llmcompressor | 0.15.0 (compressed-tensors 0.20.1) |
 | flashinfer-python | 0.7.0.post1 |
+| flashinfer-cubin, flashinfer-jit-cache | 0.7.0.post1 (+cu130), **added 2026-12-20** (see below) |
 | gptqmodel | 7.6.0, in its **own** venv `~/qb/.venv-gptq` (see below) |
 
 WSL2's default memory limit is half the host's RAM (15 GiB here). That is why the AWQ
@@ -26,6 +27,24 @@ producer offloads to disk for Tiers B/C (see failures).
 **A C compiler is required** in the distro (`sudo apt install -y build-essential`):
 GPTQModel's `pypcre` dependency builds from source, and llm-compressor's final compression
 step JIT-builds a Triton kernel.
+
+### FlashInfer's prebuilt kernels (2026-12-20)
+
+FlashInfer compiles its kernels at first use, which needs `nvcc` and ninja; the distro has
+no CUDA toolkit. Without them, vLLM's FLASHINFER attention backend, and the FP8 KV cache
+(which forces FlashInfer), fail at startup (docs/failures.md). The owner approved adding
+FlashInfer's own prebuilt kernels instead of a toolkit:
+
+```bash
+~/qb/.venv-vllm/bin/vllm download-kernels   # --dry-run shows the exact pins first
+```
+
+This installs `flashinfer-cubin==0.7.0.post1` and `flashinfer-jit-cache==0.7.0.post1+cu130`
+(with its per-arch parts, including `sm120f`) from `flashinfer.ai/whl`, pinned to the installed
+`flashinfer-python`. A `uv pip freeze` diff before and after showed those 8 packages added and
+nothing else changed. The 42 earlier vLLM records were measured without them; only the 5
+FlashInfer runs were repeated. `VLLM_USE_FLASHINFER_SAMPLER=0` is kept, so the sampler is
+unchanged across all vLLM runs.
 
 ### GPTQModel gets a separate venv (2026-11-01)
 

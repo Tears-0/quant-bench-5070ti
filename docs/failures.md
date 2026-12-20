@@ -587,12 +587,29 @@ the harness fixes are covered by regression tests.
   ```
   The FLASHINFER attention sweep run (b1 × 2,048) failed identically.
 * **What it is not:** evidence that FP8 KV or FlashInfer fail on `sm_120`. Both need either a
-  CUDA toolkit in the distro or `flashinfer-cubin`. Neither was installed, because each
-  would be a dependency outside §11.1. An FP8 KV run pinned to `TRITON_ATTN` might work, but
-  the spec asked for vLLM's default pairing, and swapping the backend would change two
-  variables at once.
-* **Consequence:** the FP8 KV-cache ablation has no vLLM data. The llama.cpp `q8_0` KV
-  ablation stands on its own.
+  CUDA toolkit in the distro or `flashinfer-cubin`. At the time neither was installed,
+  because each would be a dependency outside §11.1.
+* **Resolution (2026-12-20):** the owner approved FlashInfer's prebuilt kernels
+  (`vllm download-kernels`: flashinfer-cubin and flashinfer-jit-cache 0.7.0.post1+cu130, which
+  includes an `sm120f` build; docs/install/vllm.md). All 5 runs were repeated and recorded
+  `ok`. FlashInfer loaded its prebuilt kernels, CUDA graphs were captured as before, and no
+  kernel was compiled during measurement. The failed records are in
+  `results/superseded/2026-12-20-flashinfer-no-kernels/` (their error text is in each
+  record's `stderr_tail`; the reruns overwrote the per-run server logs).
+* **Finding: on this card, FlashInfer is much slower than FlashAttention 2.** Qwen3-8B AWQ:
+
+  | shape | FLASH_ATTN, auto KV | FLASHINFER, auto KV | FLASHINFER, FP8 KV |
+  |---|---|---|---|
+  | b1 × 2,048, decode tok/s | 126.5 | 76.1 (−40%) | 92.1 (−27%) |
+  | b1 × 8,192, decode tok/s | 111.7 | — | 53.9 (−52%) |
+  | b16 × 2,048, aggregate tok/s | 284.1 | — | 169.8 (−40%) |
+  | b16 × 8,192, aggregate tok/s | 65.9 (7.5 requests concurrent) | — | 40.5 (14.3 concurrent) |
+
+  Three FLASH_ATTN baselines were repeated in the same session and reproduced November's numbers
+  within 0.2% (`results/controls/2026-12-20-same-session/`), so this is not a session effect.
+  Clocks matched (~2,900 MHz). FlashInfer drew less power (174 vs 230 W at b1 × 2,048), which
+  points to slower kernels, not throttling. Whether that is specific to `sm_120` or to
+  flashinfer 0.7.0.post1's prebuilt kernels cannot be told apart from one card.
 
 ### vLLM refuses a context its KV pool cannot hold: an OOM, first filed as `engine_unsupported`
 
@@ -666,24 +683,24 @@ the harness fixes are covered by regression tests.
 
 ## Runtime failures
 
-_Core profile, 188 runs: 175 `ok`, 8 `oom`, 5 `engine_unsupported`._
+_Core profile, 188 runs: 180 `ok`, 8 `oom`. Every failure is a capacity limit._
 
 * _Native Windows block (140 runs on llama.cpp, Transformers and ExLlamaV3, 2026-10-31):
   133 `ok`, 7 `oom`. Two KV-cache quality records were rerun on 2026-11-02 after the
   harness defect above. One OOM was first misfiled. Every failure is a capacity limit._
-* _vLLM block in WSL2 (48 runs, 2026-11-01/02): 42 `ok`, 1 `oom` (14B AWQ at 32K,
-  borderline), 5 `engine_unsupported`. Those five are the four FP8 KV-cache runs and the
-  FLASHINFER attention run, all of which need FlashInfer's JIT build and `nvcc`, which is
-  absent in this environment, not a `sm_120` limit. Four GPTQ quality attempts crashed on loader issues before the
-  two good runs. Those records are superseded, not counted._
+* _vLLM block in WSL2 (48 runs, 2026-11-01/02 and 2026-12-20): 47 `ok`, 1 `oom` (14B AWQ at
+  32K, borderline). The four FP8 KV-cache runs and the FLASHINFER attention run first failed
+  as `engine_unsupported` for want of FlashInfer's kernels. They were rerun on 2026-12-20 after
+  the prebuilt kernels were installed. Four GPTQ quality attempts crashed on loader issues
+  before the two good runs. All of those failed records are superseded, not counted._
 
 Expected candidates, to be confirmed or refuted empirically (§3.2, §12):
 
 | Candidate | What would confirm it | Status |
 |---|---|---|
-| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` | **refuted**: the vLLM 0.32.0 wheel (torch 2.13.0+cu130) served AWQ and GPTQ on the 5070 Ti with its Marlin INT4 kernel and FlashAttention 2. The only kernel gap was FlashInfer, which JIT-builds and needs `nvcc` (entries above): an install gap, not missing `sm_120` support |
-| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this | **refuted**: 8B AWQ at b1 × 2,048 ran on both. Decode 126.5 tok/s (FLASH_ATTN) vs 131.7 (TRITON_ATTN), TTFT 339 vs 345 ms; vLLM's own default picked FLASH_ATTN (127.2 tok/s) |
-| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error | **not tested**: FP8 weights are not in the core profile. The FP8 *KV cache* runs failed for the FlashInfer/`nvcc` reason above, which says nothing about `cutlass_scaled_mm` |
+| vLLM prebuilt wheels lack `sm_120` kernels | Server exits at startup with `no kernel image is available for execution on the device`; recorded as `build_failed` | **refuted**: the vLLM 0.32.0 wheel (torch 2.13.0+cu130) served AWQ and GPTQ on the 5070 Ti with its Marlin INT4 kernel and FlashAttention 2. The only kernel gap was FlashInfer, which JIT-builds and needs `nvcc` (entries above): an install gap, not missing `sm_120` support. With its prebuilt kernels installed (2026-12-20), FlashInfer ran too |
+| AWQ needs the Triton attention backend on `sm_120` | `flash_attn` backend fails while `triton` succeeds for the same spec — the attention-backend sweep is designed to catch exactly this | **refuted**: 8B AWQ at b1 × 2,048 ran on both. Decode 126.5 tok/s (FLASH_ATTN) vs 131.7 (TRITON_ATTN), TTFT 339 vs 345 ms; vLLM's own default picked FLASH_ATTN (127.2 tok/s). With prebuilt kernels (2026-12-20), FLASHINFER also ran, at 76.1 tok/s (−40%) |
+| FP8 W8A8 unsupported via `cutlass_scaled_mm` on GB203 | vLLM refuses the quantization at load with a kernel/capability error | **not tested**: FP8 weights are not in the core profile. The FP8 *KV cache* runs (which ran on 2026-12-20, through FlashInfer) say nothing about `cutlass_scaled_mm` |
 | Tier C (14B) OOMs at 5-bit and above | `status: "oom"` recorded with the context and batch at which it happened — the fit/no-fit table is the deliverable | **partly confirmed**: 14B Q5_K_M fits at 2K and 8K context (b1) and fails only at 32K (borderline). At 32K even the 4-bit EXL3 4.0 and vLLM AWQ fail, both borderline |
 | FlashAttention build unavailable for `sm_120` | Engine preflight reports the backend as unavailable; the run records whichever backend was actually used | **refuted for the serving engines**: llama.cpp's CUDA flash attention, ExLlamaV3's flash-attn and vLLM's FLASH_ATTN all ran. Only Windows PyTorch's SDPA lacks a fused kernel (entry above) |
 

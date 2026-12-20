@@ -364,9 +364,13 @@ the README's environment table.
 In the core profile only vLLM ran there, as a separate block after the native runs (open
 question Q17). Its numbers therefore carry an OS effect and a session effect that nothing
 in the data separates from the engine. Two further environment limits shaped what vLLM
-could run (docs/failures.md). The distro has no CUDA toolkit, so FlashInfer's JIT kernels
-are unavailable: the FlashInfer sampler is disabled (immaterial at temperature 0), and the
-FLASHINFER attention backend and the FP8 KV cache, which forces it, could not start.
+could run (docs/failures.md). The distro has no CUDA toolkit, so FlashInfer cannot JIT-build
+its kernels. The FlashInfer sampler is disabled for every vLLM run (immaterial at temperature
+0). The FLASHINFER attention backend and the FP8 KV cache, which forces it, first could not
+start. On 2026-12-20 they ran with FlashInfer's prebuilt kernels (docs/install/vllm.md). That
+is a second vLLM session, seven weeks later. Three FLASH_ATTN baselines were repeated in it as
+controls, into `results/controls/` so the records of truth stay untouched, and reproduced
+within 0.2%.
 
 ### 6.7 A shared desktop GPU: within-run IQR understates between-session variation
 

@@ -6,7 +6,8 @@ authors:
   - name: "quant-bench-5070ti contributors"
 license: MIT
 version: "0.1.0"
-repository-code: "https://github.com/USER/quant-bench-5070ti"
+date-released: "2026-12-20"
+repository-code: "https://github.com/Tears-0/quant-bench-5070ti"
 abstract: >
   A single-card benchmark matrix answering which quantization format and inference engine
   to run on a 16 GB RTX 5070 Ti (Blackwell GB203, sm_120), and what each choice costs.

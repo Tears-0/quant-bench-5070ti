@@ -7,18 +7,20 @@ A reproducible single-card benchmark matrix for the NVIDIA RTX 5070 Ti (Blackwel
 `sm_120`, 16 GB GDDR7), covering GGUF K-quants and i-quants, AWQ, GPTQ, FP8, NF4 and EXL3
 across llama.cpp, vLLM, ExLlamaV3 and HF Transformers.
 
-> **Status: `core` profile complete (2026-11-02).** Qwen3-4B, 8B and 14B; 188 runs: 175
-> `ok`, 8 `oom` (a result, not an error: see the [OOM ledger](docs/failures.md#oom-ledger)),
-> and 5 `engine_unsupported`. Those five are vLLM's FlashInfer paths, which need a CUDA
-> toolkit the WSL2 environment does not have. llama.cpp, ExLlamaV3 and Transformers ran on
-> native Windows. vLLM ran separately in WSL2. FP8 weights are not in this profile.
+> **Status: `core` profile complete (2026-12-20).** Qwen3-4B, 8B and 14B; 188 runs: 180
+> `ok` and 8 `oom` (a result, not an error: see the [OOM ledger](docs/failures.md#oom-ledger)).
+> llama.cpp, ExLlamaV3 and Transformers ran on native Windows. vLLM ran separately in WSL2.
+> Its 5 FlashInfer runs (FP8 KV cache, FLASHINFER attention) were completed on 2026-12-20
+> with FlashInfer's prebuilt kernels, checked against same-session controls. FP8 weights are
+> not in this profile.
 > Full analysis: **[docs/findings.md](docs/findings.md)**.
 >
 > **In one paragraph:** at batch 1, an imatrix GGUF on llama.cpp (IQ4_XS) was the fastest
 > option on 4B and 8B, and better than plain Q4_K_M. EXL3 4.0 gave the lowest KL of any 4-bit
 > format at about the same speed. vLLM with GPTQ wins batched serving of short prompts, by up
 > to 1.55×, but its edge is gone by 8K-token prompts. Perplexity hid KL gaps of up to 31×.
-> A q8_0 KV cache is close to free; q4_0 is not.
+> A q8_0 KV cache is close to free; q4_0 is not. On vLLM, FlashInfer (and so the FP8 KV cache,
+> which forces it) ran 27–52% slower than the default FlashAttention 2.
 
 ---
 
@@ -74,47 +76,47 @@ of them is an acceptable outcome.
 | H1 | Q5_K_M beats Q4_K_M on quality-per-VRAM below 8B, inverting under KV pressure | data present — see docs/findings.md | first half supported (Q5_K_M cuts KL ~3x for +16% weights); inversion not seen at <= 8B, appears at 14B / 32K |
 | H2 | PPL delta understates quantization damage relative to KL divergence | data present (n=15) — see docs/findings.md | supported: equal PPL hides 1.75-31x KL gaps; KL-PPL rank correlation only 0.62 in llama-perplexity |
 | H3 | INT4 + Marlin-class kernels beat GGUF Q4_K_M batched, but not at batch 1 | data present — see docs/findings.md | supported at short prompts (vLLM INT4 up to 1.55x batched); fades by 2K-8K prompts; batch 1 ties (Q4_K_M) or loses to IQ4_XS |
-| H4 | KV-cache quantization buys more usable context per GB than weight quantization | data present — see docs/findings.md | supported for q8_0 KV (~130x less KL per GiB than a weight step); not for q4_0 KV (about par); 8B Q4_K_M only |
+| H4 | KV-cache quantization buys more usable context per GB than weight quantization | data present — see docs/findings.md | supported for q8_0 KV (~130x less KL per GiB than a weight step); not for q4_0 KV (about par); 8B Q4_K_M only. vLLM FP8 KV: 2x capacity, quality unmeasured |
 <!-- END quantbench:hypotheses -->
 
 ## What ran, what didn't
 
 <!-- BEGIN quantbench:coverage -->
-| model | format_variant | engine_unsupported | ok | oom |
-| --- | --- | --- | --- | --- |
-| Qwen3-14B | awq:INT4 | 0 | 2 | 1 |
-| Qwen3-14B | bf16:reference | 0 | 1 | 0 |
-| Qwen3-14B | exl3:4.0 | 0 | 3 | 1 |
-| Qwen3-14B | gguf:F16 | 0 | 1 | 0 |
-| Qwen3-14B | gguf:IQ4_XS | 0 | 4 | 0 |
-| Qwen3-14B | gguf:Q4_K_M | 0 | 4 | 0 |
-| Qwen3-14B | gguf:Q5_K_M | 0 | 2 | 1 |
-| Qwen3-4B | awq:INT4 | 0 | 9 | 0 |
-| Qwen3-4B | bf16:reference | 0 | 3 | 0 |
-| Qwen3-4B | exl3:3.0 | 0 | 1 | 0 |
-| Qwen3-4B | exl3:4.0 | 0 | 9 | 0 |
-| Qwen3-4B | exl3:5.0 | 0 | 1 | 0 |
-| Qwen3-4B | exl3:6.0 | 0 | 9 | 0 |
-| Qwen3-4B | gguf:F16 | 0 | 1 | 0 |
-| Qwen3-4B | gguf:IQ4_XS | 0 | 9 | 0 |
-| Qwen3-4B | gguf:Q4_K_M | 0 | 11 | 0 |
-| Qwen3-4B | gguf:Q4_K_M-imat | 0 | 9 | 0 |
-| Qwen3-4B | gguf:Q5_K_M | 0 | 9 | 0 |
-| Qwen3-4B | gguf:Q6_K | 0 | 1 | 0 |
-| Qwen3-4B | gguf:Q8_0 | 0 | 11 | 0 |
-| Qwen3-4B | gptq:INT4 | 0 | 9 | 0 |
-| Qwen3-4B | nf4:NF4 | 0 | 8 | 1 |
-| Qwen3-8B | awq:INT4 | 5 | 12 | 0 |
-| Qwen3-8B | bf16:reference | 0 | 1 | 0 |
-| Qwen3-8B | exl3:4.0 | 0 | 9 | 1 |
-| Qwen3-8B | exl3:5.0 | 0 | 1 | 0 |
-| Qwen3-8B | gguf:F16 | 0 | 1 | 0 |
-| Qwen3-8B | gguf:IQ4_XS | 0 | 9 | 1 |
-| Qwen3-8B | gguf:Q4_K_M | 0 | 15 | 1 |
-| Qwen3-8B | gguf:Q4_K_M-imat | 0 | 1 | 0 |
-| Qwen3-8B | gguf:Q5_K_M | 0 | 9 | 1 |
-| Qwen3-8B | gguf:Q6_K | 0 | 1 | 0 |
-| Qwen3-8B | gptq:INT4 | 0 | 10 | 0 |
+| model | format_variant | ok | oom |
+| --- | --- | --- | --- |
+| Qwen3-14B | awq:INT4 | 2 | 1 |
+| Qwen3-14B | bf16:reference | 1 | 0 |
+| Qwen3-14B | exl3:4.0 | 3 | 1 |
+| Qwen3-14B | gguf:F16 | 1 | 0 |
+| Qwen3-14B | gguf:IQ4_XS | 4 | 0 |
+| Qwen3-14B | gguf:Q4_K_M | 4 | 0 |
+| Qwen3-14B | gguf:Q5_K_M | 2 | 1 |
+| Qwen3-4B | awq:INT4 | 9 | 0 |
+| Qwen3-4B | bf16:reference | 3 | 0 |
+| Qwen3-4B | exl3:3.0 | 1 | 0 |
+| Qwen3-4B | exl3:4.0 | 9 | 0 |
+| Qwen3-4B | exl3:5.0 | 1 | 0 |
+| Qwen3-4B | exl3:6.0 | 9 | 0 |
+| Qwen3-4B | gguf:F16 | 1 | 0 |
+| Qwen3-4B | gguf:IQ4_XS | 9 | 0 |
+| Qwen3-4B | gguf:Q4_K_M | 11 | 0 |
+| Qwen3-4B | gguf:Q4_K_M-imat | 9 | 0 |
+| Qwen3-4B | gguf:Q5_K_M | 9 | 0 |
+| Qwen3-4B | gguf:Q6_K | 1 | 0 |
+| Qwen3-4B | gguf:Q8_0 | 11 | 0 |
+| Qwen3-4B | gptq:INT4 | 9 | 0 |
+| Qwen3-4B | nf4:NF4 | 8 | 1 |
+| Qwen3-8B | awq:INT4 | 17 | 0 |
+| Qwen3-8B | bf16:reference | 1 | 0 |
+| Qwen3-8B | exl3:4.0 | 9 | 1 |
+| Qwen3-8B | exl3:5.0 | 1 | 0 |
+| Qwen3-8B | gguf:F16 | 1 | 0 |
+| Qwen3-8B | gguf:IQ4_XS | 9 | 1 |
+| Qwen3-8B | gguf:Q4_K_M | 15 | 1 |
+| Qwen3-8B | gguf:Q4_K_M-imat | 1 | 0 |
+| Qwen3-8B | gguf:Q5_K_M | 9 | 1 |
+| Qwen3-8B | gguf:Q6_K | 1 | 0 |
+| Qwen3-8B | gptq:INT4 | 10 | 0 |
 <!-- END quantbench:coverage -->
 
 Build failures and unsupported paths are published in [docs/failures.md](docs/failures.md)
@@ -244,8 +246,9 @@ Absence here is deliberate, not oversight:
   between sessions as ties.
 - vLLM has no native Windows build. Its 48 runs were a separate block in WSL2, after the
   native runs (open question Q17). Its numbers carry an OS effect and a session effect, and
-  its peak VRAM is a reservation. Without a CUDA toolkit in the distro, its FlashInfer paths
-  (and therefore the FP8 KV cache) could not run.
+  its peak VRAM is a reservation. Its 5 FlashInfer runs came seven weeks later, after
+  FlashInfer's prebuilt kernels were installed. Same-session controls reproduced the November
+  baselines within 0.2%.
 - Downstream accuracy (lm-eval) covers Tier A only (Qwen3-4B Q8_0 and Q4_K_M).
 - FP8 W8A8 is in the format catalogue but was not part of the core profile.
 
