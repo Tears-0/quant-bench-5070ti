@@ -1,0 +1,24 @@
+# Tier A — Anchor (requirements.md §4.1).
+# Small enough that BF16 fits comfortably alongside a KV cache, so this is the only tier
+# where the FP16 reference runs live on-GPU. It anchors the entire quality methodology.
+name: Qwen3-4B
+slug: qwen3-4b
+tier: A
+hf_repo: Qwen/Qwen3-4B
+
+# MUST be pinned to a commit SHA before any published run. `quantbench models fetch` warns
+# while this is null; an unpinned model is not reproducible (§4.1).
+revision: "1cfa9a7208912126459214e8b04321603b3df60c"
+
+# Filled in by `quantbench models inspect` from the downloaded checkpoint. Left null so
+# that effective_bpw reports as "—" rather than as a number derived from a guess (§5.3).
+params_total: 4022468096
+params_non_embedding: 3633511936
+tokenizer_sha256: "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+
+reference_engine: transformers
+reference_strategy: live
+notes: >
+  Tier A runs the full format x engine matrix. Live BF16 here is what makes the cached
+  references for Tiers B and C auditable: the same pipeline, with and without caching,
+  must agree on this model.

@@ -1,0 +1,18 @@
+# Tier B â€” Daily driver (requirements.md Â§4.1).
+# The realistic 16 GB workhorse: every quant fits, BF16 does not (~16 GB of weights alone,
+# before any KV cache â€” Â§3.3). Reference logits are therefore computed once with CPU
+# offload and cached (Â§5.2).
+name: Qwen3-8B
+slug: qwen3-8b
+tier: B
+hf_repo: Qwen/Qwen3-8B
+revision: "b968826d9c46dd6066d109eabc6255188de91218"
+params_total: 8190735360
+params_non_embedding: 6946075648
+tokenizer_sha256: "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+
+reference_engine: transformers
+reference_strategy: cached
+notes: >
+  Full matrix minus live BF16. KV-cache dtype sweeps and the attention-backend sweep run
+  on this tier.

@@ -65,7 +65,8 @@ class WddmCounters:
     def __init__(self) -> None:
         if not available():
             raise OSError("WDDM counters exist only on Windows")
-        self._pdh = ctypes.WinDLL("pdh.dll")
+        # WinDLL exists only in Windows' ctypes; mypy on Linux sees no such attribute
+        self._pdh = ctypes.WinDLL("pdh.dll")  # type: ignore[attr-defined, unused-ignore]
         self._query = wintypes.HANDLE()
         self._dedicated = wintypes.HANDLE()
         self._shared = wintypes.HANDLE()

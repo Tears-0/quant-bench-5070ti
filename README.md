@@ -175,6 +175,10 @@ uv sync --extra dev
 uv run quantbench plot --results results/results.parquet --out figures/
 ```
 
+The committed figures were generated on Linux, as in CI, and regenerate byte-identically
+there. On Windows they come out pixel-identical but not byte-identical: the PNG compression
+stream differs (different zlib builds), and SVG marker paths write `0` where Linux writes `-0`.
+
 With a 16 GB Blackwell card:
 
 ```bash

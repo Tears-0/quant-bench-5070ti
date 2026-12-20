@@ -36,6 +36,11 @@ def fmt(value: Any, digits: int = 2) -> str:
     return str(value)
 
 
+def _num(value: object) -> float:
+    """A dataframe cell as a float (cells are typed as any scalar)."""
+    return float(value)  # type: ignore[arg-type]
+
+
 def markdown_table(frame: pd.DataFrame, digits: int = 2) -> str:
     if frame.empty:
         return f"_No data yet. Run the benchmark; cells stay {DASH} until a run record exists._"
@@ -262,15 +267,19 @@ def quality_section(frame: pd.DataFrame) -> Section:
             {
                 "model": r.model,
                 "KL estimator": r.kl_estimator,
-                "format": r.format_variant
+                "format": str(r.format_variant)
                 + ("" if kv in stats.DEFAULT_KV_DTYPES or not kv else f", KV {kv}"),
                 "scored by": r.scored_by_engine,
                 "eff. bpw": r.effective_bpw,
-                "KL mean": f"{r.kl_mean:.4f}",
-                "KL p99": f"{r.kl_p99:.3f}" if pd.notna(r.kl_p99) else DASH,
-                "top-1 %": f"{100 * r.top1_agreement:.1f}" if pd.notna(r.top1_agreement) else DASH,
-                "top-5 %": f"{100 * r.top5_agreement:.1f}" if pd.notna(r.top5_agreement) else DASH,
-                "PPL change %": f"{r.ppl_change:+.2f}" if pd.notna(r.ppl_change) else DASH,
+                "KL mean": f"{_num(r.kl_mean):.4f}",
+                "KL p99": f"{_num(r.kl_p99):.3f}" if pd.notna(r.kl_p99) else DASH,
+                "top-1 %": f"{100 * _num(r.top1_agreement):.1f}"
+                if pd.notna(r.top1_agreement)
+                else DASH,
+                "top-5 %": f"{100 * _num(r.top5_agreement):.1f}"
+                if pd.notna(r.top5_agreement)
+                else DASH,
+                "PPL change %": f"{_num(r.ppl_change):+.2f}" if pd.notna(r.ppl_change) else DASH,
             }
         )
     note = (

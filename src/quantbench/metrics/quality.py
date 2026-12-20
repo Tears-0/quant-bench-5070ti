@@ -102,7 +102,8 @@ def nll_sum(target_logprobs: FloatArray) -> float:
 
 def tail_mass(topk_logprobs: FloatArray) -> FloatArray:
     """Reference probability mass outside the stored top-k, per position."""
-    return np.clip(1.0 - np.exp(topk_logprobs).sum(axis=1), 0.0, 1.0)
+    mass: FloatArray = np.clip(1.0 - np.exp(topk_logprobs).sum(axis=1), 0.0, 1.0)
+    return mass
 
 
 def _align_candidate(ref: LogprobArtifact, cand: LogprobArtifact) -> tuple[FloatArray, bool]:

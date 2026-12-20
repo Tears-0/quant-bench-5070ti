@@ -155,7 +155,7 @@ def hardware_note(frame: pd.DataFrame) -> str:
     if flags.all() and len(flags):
         parts.append("WSL2 (latency-noisy)")
     elif flags.any():
-        wsl_engines = sorted({str(e) for e in frame.loc[flags.values, "engine"].dropna()})
+        wsl_engines = sorted({str(e) for e in frame.loc[flags, "engine"].dropna()})
         parts.append(f"native Windows; {', '.join(wsl_engines)} in WSL2 (a separate session)")
     return " | ".join(parts)
 
@@ -412,7 +412,7 @@ def fig_ppl_vs_kl(frame: pd.DataFrame, out_dir: Path, watermark: bool = False) -
         size = re.search(r"([0-9.]+[Bb])\b", str(row.model))
         kv = str(getattr(row, "kv_cache_dtype", "") or "")
         ax.annotate(
-            f"{size.group(1) if size else row.model} {_variant_label(row.format_variant)}"
+            f"{size.group(1) if size else str(row.model)} {_variant_label(row.format_variant)}"
             + ("" if kv in stats.DEFAULT_KV_DTYPES or not kv else f" kv={kv}"),
             (_num(row.kl_mean), _num(row.ppl_delta)),
             textcoords="offset points",
@@ -608,7 +608,7 @@ def fig_throughput_vs_batch(
     data = _like_for_like(frame).dropna(subset=[col, "batch_size", "prompt_tokens"])
     # a panel per (model, prompt length) that was swept over at least two batch sizes
     panels = [
-        (model, int(prompt))
+        (model, int(_num(prompt)))
         for (model, prompt), g in data.groupby(["model", "prompt_tokens"])
         if g["batch_size"].nunique() >= 2
     ]
@@ -642,7 +642,7 @@ def fig_throughput_vs_batch(
         q = data[pd.to_numeric(data["kv_max_concurrency"], errors="coerce") < data["batch_size"]]
         if not q.empty:
             shapes = sorted(
-                {f"b{int(r.batch_size)}×{int(r.prompt_tokens)}" for r in q.itertuples()}
+                {f"b{int(_num(r.batch_size))}×{int(_num(r.prompt_tokens))}" for r in q.itertuples()}
             )
             queued = (
                 f" vLLM at {', '.join(shapes)} ran only part of the batch at once (its KV pool "

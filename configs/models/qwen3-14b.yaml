@@ -1,0 +1,17 @@
+# Tier C â€” Frontier (requirements.md Â§4.1).
+# The "what actually fits" tier. Several quants will OOM, and that is the result: the
+# fit/no-fit table is exactly what a 16 GB owner wants (Â§12).
+name: Qwen3-14B
+slug: qwen3-14b
+tier: C
+hf_repo: Qwen/Qwen3-14B
+revision: "40c069824f4251a91eefaf281ebe4c544efd3e18"
+params_total: 14768307200
+params_non_embedding: 13212482560
+tokenizer_sha256: "sha256:aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+
+reference_engine: transformers
+reference_strategy: cached
+notes: >
+  Reduced matrix: 4-bit and 5-bit formats, KV-cache quantization sweep, context-length
+  cliff mapping. OOM is recorded with the context and batch size at which it occurred.

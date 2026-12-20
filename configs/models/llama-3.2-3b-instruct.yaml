@@ -1,0 +1,17 @@
+# Architecture-diversity sanity check (requirements.md §13.1).
+# Default answer to open question 1: Qwen3 primary, one Llama Tier-A run as a check that
+# findings are not an artifact of a single model family.
+name: Llama-3.2-3B-Instruct
+slug: llama-3.2-3b-instruct
+tier: A
+hf_repo: meta-llama/Llama-3.2-3B-Instruct
+revision: null
+params_total: null
+params_non_embedding: null
+tokenizer_sha256: null
+
+reference_engine: transformers
+reference_strategy: live
+notes: >
+  Gated repository: `hf auth login` is required before `quantbench models fetch`.
+  Runs a reduced format set; it exists to check family-independence, not to add a tier.

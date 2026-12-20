@@ -437,16 +437,16 @@ L 505.309091 286.918125
 L 184.884656 65.985082 
 " clip-path="url(#pb91ba45424)" style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #cc79a7; stroke-width: 1.5"/>
     <defs>
-     <path id="m056155a37e" d="M 0 4.242641 
+     <path id="m7ad6a07843" d="M -0 4.242641 
 L 4.242641 0 
 L 0 -4.242641 
-L -4.242641 0 
+L -4.242641 -0 
 z
 " style="stroke: #cc79a7; stroke-linejoin: miter"/>
     </defs>
     <g clip-path="url(#pb91ba45424)">
-     <use xlink:href="#m056155a37e" x="184.704276" y="77.703606" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
-     <use xlink:href="#m056155a37e" x="184.884656" y="65.985082" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
+     <use xlink:href="#m7ad6a07843" x="184.704276" y="77.703606" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
+     <use xlink:href="#m7ad6a07843" x="184.884656" y="65.985082" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
     </g>
    </g>
    <g id="patch_3">
@@ -520,7 +520,7 @@ L 324.97875 94.800156
 L 332.97875 94.800156 
 " style="fill: none; stroke-dasharray: 5.55,2.4; stroke-dashoffset: 0; stroke: #cc79a7; stroke-width: 1.5"/>
      <g>
-      <use xlink:href="#m056155a37e" x="324.97875" y="94.800156" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
+      <use xlink:href="#m7ad6a07843" x="324.97875" y="94.800156" style="fill: #cc79a7; stroke: #cc79a7; stroke-linejoin: miter"/>
      </g>
     </g>
     <g id="text_18">

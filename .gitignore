@@ -8,7 +8,8 @@ __pycache__/
 .ruff_cache/
 
 # Model weights and quantized artifacts are huge and provenance-tracked, never committed.
-models/
+# Anchored: an unanchored `models/` also hid configs/models/ (the pinned model configs).
+/models/
 calib/*.dat
 *.gguf
 *.safetensors
